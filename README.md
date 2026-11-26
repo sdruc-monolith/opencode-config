@@ -34,6 +34,7 @@ useful independently; small tasks use a proportionate checklist and checks.
 | [plan](skills/plan/SKILL.md) | Scope a feature, migration, or complex refactor | Repository-grounded decisions, acceptance criteria, and verifiable slices |
 | [grilling](skills/grilling/SKILL.md) | Opt into a thorough interview about a plan, decision, or idea | Dependency-aware question rounds, recommended answers, and confirmed decisions |
 | [implement](skills/implement/SKILL.md) | Build an agreed change or resume a plan | Incremental implementation, progress, and verification evidence |
+| [subagents](skills/subagents/SKILL.md) | Split and coordinate delegated work or review agent results | Session-scoped delegation choice, token/call-budgeted assignments, self-contained briefs, and verified acceptance |
 | [verify](skills/verify/SKILL.md) | Audit completed work | Findings and PASS / FAIL / UNVERIFIED results against requirements |
 | [artifact-management](skills/artifact-management/SKILL.md) | Create or organize saved outputs, manage disk growth, or clean up task files | Logical file placement, output reuse, bounded storage and retention, and scoped cleanup |
 | [python-engineering](skills/python-engineering/SKILL.md) | Plan, build, or review Python systems and data pipelines | Python architecture, data contracts, testing, and performance guidance |
@@ -43,6 +44,24 @@ These engineering skills are available in OpenCode and Codex after installation.
 ask, for example, “Use the plan skill to scope this pipeline change.” In Codex,
 use `$plan`, `$implement`, `$verify`, or `$python-engineering` in your prompt.
 The runtime's current agent mode and permissions still apply.
+
+Use [subagents](skills/subagents/SKILL.md), or `$subagents` in Codex, when
+considering or coordinating delegation. Before multi-subtask implementation,
+`implement` establishes a yes/no delegation choice once for the session through
+that skill. An existing choice is reused and can be revoked; creating or discussing
+subagent guidance does not authorize launching agents. Enabled delegation uses
+coherent assignments with explicit token/tool-call budgets, prerequisites, write
+ownership, and the [delegation brief](skills/subagents/references/delegation-brief.md).
+The skill targets roughly 200k–400k tokens of all-in work, bounded by the worker's
+smaller available context with headroom, and up to 50 tool calls per assignment.
+There is no default minute-based deadline, and completed work returns earlier.
+The orchestrator supplies an ordered task list with stable IDs and acceptance
+criteria. The worker's final output starts with that same list's statuses—DONE,
+PARTIAL, BLOCKED, or NOT_STARTED—with evidence and remaining work for every item.
+Workers return early on blockers and do not renew their own budgets or continue
+through the parent plan. The coordinator inspects delivery and evidence before
+assigning more work, checks integration, and accepts each outcome; an agent finishing
+is not proof that the overall task is complete.
 
 At the start of planning, `plan` asks whether you want optional grilling. Choose
 yes to load `grilling` and work through questions before continuing the plan;
@@ -121,9 +140,11 @@ plan location, defaulting to `artifacts/plans/`. For example:
   whole-plan verification includes the integrated result.
 - Order tasks by real prerequisites and group independent tasks into parallel
   workstreams with clear ownership and integration points. Each task must fit
-  one agent session, comfortably within an all-in budget of roughly 200k tokens
-  or the runtime's smaller available limit, including context, implementation,
-  debugging, verification, and handoff. Split oversized tasks before execution.
+  one agent session, aiming for roughly 200k–400k tokens of all-in work or the
+  runtime's smaller available limit, with headroom for context, implementation,
+  debugging, verification, and handoff. The range is not a minimum to consume.
+  Delegated assignments also have a cap of at most 50 tool calls. Split oversized
+  tasks before execution.
 
 Use the [overview template](skills/plan/references/plan-template.md),
 [task template](skills/plan/references/task-template.md),

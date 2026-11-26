@@ -18,7 +18,7 @@ What observable capability exists when this task is complete, and which whole-pl
 
 ## Session Scope and Workstream
 
-- Bound this task to one agent session, comfortably within roughly 200k tokens or the runtime's smaller available limit, including required context, source/tool output, implementation, debugging, verification, and handoff. Explain the scope and context choices that make it fit; do not invent precise token estimates.
+- Bound this task to one agent session, aiming for roughly 200k–400k tokens of all-in work or the runtime's smaller available limit, including required context, source/tool output, implementation, debugging, verification, and handoff. Leave headroom and finish earlier when complete; do not treat the range as a minimum. For delegation, include the at-most-50-tool-call cap from [subagents](../../subagents/SKILL.md). Explain the scope and context choices that make it fit; do not invent precise token estimates.
 - If it does not fit, split it into smaller verifiable outcomes before declaring it ready. Do not defer its necessary tests merely to fit the budget or assume compaction will make an oversized task manageable.
 - Identify the workstream and owned files/modules, the concrete outputs consumed by other tasks, and any shared-edit or interface constraints. Use the overview's canonical dependencies and workstream map; do not add a competing status list here.
 

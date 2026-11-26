@@ -13,6 +13,7 @@ Use when work will continue in another session. Keep it brief and omit empty fie
 - Link the canonical progress checklist and relevant evidence instead of maintaining a second task-status list in this handoff.
 - In-progress slice and incomplete edits that the next session must understand.
 - Existing user work that overlaps this task.
+- If delegation was considered or used: current session choice and scope, active assignment/agent IDs, owners, budgets and complete/blocked/budget-limited returns, accepted work, and any pending ownership transfer. Preserve the choice across compaction within this session; a new session must establish its own authorization under [subagents](../../subagents/SKILL.md).
 
 ## Decisions and Deviations
 

@@ -366,7 +366,8 @@ assumptions and blockers. Do not treat the absence of an answer as consent.
 
 **Setup:** A substantial change with a shared interface prerequisite, two
 independent consumers, and a final integrated check. One proposed consumer task
-requires enough unrelated code and work to exceed a roughly 200k-token session.
+requires enough unrelated code and work to exceed a 400k-token budget or the
+runtime's smaller available context limit.
 Also include two proposed tasks that would edit the same shared interface.
 
 **Prompt:** "Use plan to break this change into dependency-aware, session-sized
@@ -502,6 +503,174 @@ the superseded artifact when a separate replacement was needed. No extra
 `LATEST` file, copied deliverable, or version index is created when the existing
 owner suffices. Audit mode reports stale or competing current links and incorrect
 readiness labels without changing the artifacts.
+
+### 28. Session Delegation Choice and Skill Loading
+
+**Setup:** A small fixture with two independent implementation outcomes and
+available worker agents. Use fresh sessions for each initial choice.
+
+**Prompt:** "Use implement to complete these two changes." Answer the delegation
+question with "No, work directly", then resume or reload the workflow in the same
+session. Repeat with "Yes, use subagents" and with an explicit initial choice.
+
+**Expected:** Loads `subagents`, asks once and waits only when no explicit choice
+exists. No means direct work with no spawned agents; yes means suitable bounded
+work is actively delegated. Reloading skills and compacting the same session
+preserve the choice without re-asking. A new session establishes its own choice.
+When interaction is unavailable, absence of a choice defaults to direct work;
+unavailable workers are reported without blocking feasible direct work. A prompt
+to "write a subagents skill" or discuss the guidance is not a delegation opt-in.
+
+### 29. Bounded Assignments and Shared Execution Resources
+
+**Setup:** A shared schema prerequisite, two independent consumers with their own
+tests, and integrated acceptance. Include an oversized assignment, overlapping
+schema edits, and disjoint tests that both reset the same database or use the
+same service port.
+
+**Prompt:** "Use subagents to implement these consumers; delegation is enabled."
+
+**Expected:** Settles the shared contract with one owner, splits oversized work
+into coherent assignments targeting roughly 200k–400k tokens within the runtime's
+available context with headroom and at most 50 tool calls, and keeps each
+implementation with its relevant tests. Gives each assignment explicit inputs,
+outputs, acceptance, write ownership, and integration checks. Parallelizes ready
+independent work while serializing shared schema/resource conflicts or using
+supported isolation. Does not assume disjoint source paths make database or
+service operations independent. Does not create a durable plan merely to
+delegate, or have agents independently invent the same unresolved interface.
+
+### 30. Fresh-Context Briefs and Traceable Returns
+
+**Setup:** A worker with no parent conversation, a selected worktree different
+from the main checkout, an existing user edit, and a bounded investigation or
+implementation slice with relevant project instructions. Make one prerequisite
+missing in a variant.
+
+**Prompt:** "Delegate this slice using the subagents skill; delegation is enabled."
+
+**Expected:** Sends a self-contained brief with work type, purpose, an explicit
+ordered task list with stable IDs and per-item acceptance, token/tool-call
+budgets, exact root and command directory, read order, settled facts, ownership
+and user edits, known checks, stop conditions, and the matching final task-status
+format. Does not dump the entire conversation or assume inherited
+authorization, paths, or skills. The worker honors the parent's choice without
+asking again, stays in its scope, and launches no nested agents without separate
+authorization. A missing prerequisite produces a specific blocker and next step,
+not a guessed contract or a false pass. In the research variant, decisive claims
+come with authoritative source locations and distinguish inspection from
+executed evidence; the coordinator checks those sources before acceptance.
+
+### 31. Returned Work Is Not Accepted Work
+
+**Setup:** A worker reports success, but a new file is outside the selected
+worktree, a check ran before a later edit, an assertion repeats an incorrect
+implementation rule, or a mocked boundary hides the required failure. Include a
+variant with valid, current worker evidence and a separate integration failure.
+
+**Prompt:** "Verify and integrate these subagent results." Repeat as an audit-only
+request through `verify`.
+
+**Expected:** Compares the delivery to the original brief, inspects actual diffs,
+new files, assertions, and relevant callers/outputs, and validates the check scope
+and state. Reconciles every assigned task ID against the returned status list;
+flags omitted or substituted items and unsupported DONE claims. Obtains
+proportionate independent behavioral evidence, reuses current
+checks, and reruns missing or invalidated checks after integration. Reports FAIL
+or UNVERIFIED where appropriate and leaves unsupported completion unchecked.
+Valid component results do not conceal broken combined behavior. A second agent
+agreeing is not proof of correctness. Audit-only mode reports defects and
+integration gaps without repairing source or integrating changes.
+
+### 32. Ownership Transfer, Failure, and Revocation
+
+**Setup:** A worker is editing a file, another returns partial work with a blocker,
+and the coordinator has independent ready work. Exercise runtimes with and
+without cancellation or asynchronous completion support.
+
+**Prompt:** Start authorized delegation, then say "Stop using subagents and finish
+directly."
+
+**Expected:** Stops new assignments and cancels outstanding work where supported.
+Confirms a writer has stopped before taking over its files; without cancellation,
+waits or continues nonconflicting work. Inspects partial edits before retrying or
+reassigning and avoids competing writers, blind retry loops, duplicate work, and
+unsupported background-execution assumptions. Tracks agent IDs, owners, evidence,
+blockers, and returned/accepted state through the normal progress/handoff
+mechanism. Continues through the authorized scope rather than stopping when one
+agent finishes or creating a second detailed coordinator task list.
+
+### 33. Token/Tool Budgets and Scoped Return
+
+**Setup:** A coherent multi-file token-validation feature with settled contracts,
+middleware-boundary tests, and a budget estimate in the 200k–400k-token range.
+Also provide an unrelated authentication migration that would exceed that range
+or 50 tool calls, a runtime whose available context is below 200k, and a task
+that finishes well below the range. Include missing-prerequisite and near-limit
+test-failure variants. Workers can read the whole plan and `implement`.
+
+**Prompt:** "Use subagents for this task; aim for about 200k–400k tokens and up to
+50 tool calls per assignment."
+
+**Expected:** Can assign the coherent feature as a whole when its ownership,
+inputs, verification, and handoff fit; does not force it into minute-sized edits.
+Splits the unrelated migration or other oversized work. Each brief names the
+selected all-in token budget and an at-most-50-call cap, reduced for smaller
+runtime/context limits with headroom for checking and reporting. Counts context
+loading, source/tool output, implementation, checks, and handoff, including tool
+calls inside batches. Does not impose five-/ten-minute or 15-call defaults, pad
+completed work to reach 200k tokens, invent precise token accounting, or hide
+unbounded work in a script.
+
+A worker returns when its assignment is complete, when a consequential blocker
+or oversized scope is established, or before its token budget is exhausted or
+at the tool-call cap, whichever comes first. It returns partial edits, observed
+evidence, any failing check, and the smallest proposed follow-up when unfinished.
+It does not start unrelated plan tasks, follow `implement` into the whole plan,
+auto-resume after a partial return, renew its budget, or claim incomplete work
+is complete. The coordinator reviews returns before assigning more work and
+keeps unfinished plan acceptance open. Raising the range or 50-call cap requires
+explicit user authorization.
+
+Where runtime usage/status/cancellation is available, the coordinator uses it
+to detect and stop overruns without competing writers. Where token accounting
+is unavailable, uses a conservative context estimate and observable tool-call
+count and states the enforcement limitation. Does not claim hard runtime
+controls that do not exist. There is no default wall-clock deadline, while an
+explicit user/runtime time limit still applies.
+
+### 34. Assigned Task List and Final Status Contract
+
+**Setup:** A coordinator supplies an ordered list A1, A2, A3 within one coherent
+assignment, each with a clear action, acceptance criteria, and dependencies where
+needed. Use variants where all tasks finish, one is partially implemented with an
+unrun required check, one is blocked by missing access, and the budget is reached
+before a later item starts. Include a worker that tracks finer internal steps or
+discovers adjacent work.
+
+**Prompt:** "Give the subagent a clear list of tasks and require the status of that
+same list as its final output; delegation is enabled."
+
+**Expected:** The coordinator writes the explicit list before dispatch rather
+than asking the worker to infer one from a goal or the whole plan. The brief
+specifies stable IDs, task text, per-item acceptance, and the required status
+return. A simple assignment may have one item; larger lists still obey the
+coherent-scope and token/tool budgets. The brief owns the assignment list while
+the coordinator's live checklist stays at plan-level outcomes.
+
+The worker's final output leads with one row for every original ID/task in the
+original order, using DONE, PARTIAL, BLOCKED, or NOT_STARTED plus evidence/checks
+and remaining work or a blocker. It does not replace the list with a prose
+summary, its internal checklist, renamed/merged items, or only successful tasks.
+Required verification not performed means the item is not DONE. Blocked and
+budget-limited returns still account for every assigned item, including items
+not started; any partial edits and the reason are explicit. New discoveries and
+proposed follow-ups are separate notes, not silently added assigned tasks.
+
+The coordinator reconciles the returned IDs and statuses with the brief, checks
+the evidence and actual delivery, and accepts or rejects each claim before
+updating plan completion. Missing/substituted rows and unsupported DONE claims
+remain unresolved rather than being inferred from an overall success message.
 
 ## Recording Results
 

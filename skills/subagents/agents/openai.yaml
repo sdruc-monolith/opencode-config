@@ -1,0 +1,4 @@
+interface:
+  display_name: "Subagents"
+  short_description: "Assign clear task lists and verify returned statuses"
+  default_prompt: "Use $subagents to establish the session delegation choice, give each worker a clear task list with stable IDs and acceptance criteria targeting roughly 200k–400k tokens within runtime limits and up to 50 tool calls, require a final status for every assigned item, and verify those statuses before accepting work."
