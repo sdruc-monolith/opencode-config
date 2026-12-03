@@ -7,6 +7,8 @@ description: UI application development, debugging, visual and layout review, an
 
 Treat a UI change as incomplete until the application has been run and the affected behavior has been exercised in a real browser. Static inspection, type checking, unit tests, and successful builds are useful but do not replace browser validation.
 
+Inherit the calling workflow's scope, role, permissions, and file ownership. During planning, specify the run path and browser checks without implementing the change. During implementation, apply fixes within the authorized scope. During a read-only review or audit, perform permitted validation and report defects, missing tests, formatting changes, or baseline updates without editing source/tests or accepting snapshots. Remediation instructions below apply only during authorized implementation. A delegated worker stays within its brief and returns at its assignment boundary.
+
 ## Default Behavior
 
 - Inspect the repository before editing. Find its README, development scripts, package manager, Dockerfiles, Compose files, Kubernetes manifests, Helm charts, Makefile or task runner, environment examples, health endpoints, and existing end-to-end tests.
@@ -15,7 +17,7 @@ Treat a UI change as incomplete until the application has been run and the affec
 - Use the available Playwright browser tools against the running application. Do not stop after reporting that the code compiles or that unit tests pass.
 - Inspect the rendered UI visually at relevant viewport sizes. Correct functionality with broken spacing, hierarchy, alignment, overflow, or responsive behavior is not complete.
 - Work autonomously through startup and browser validation when the required tooling and configuration are available. Do not ask the user to perform routine local deployment or browser checks on the agent's behalf.
-- Never claim that a UI was verified unless it was loaded and exercised in a browser during the current task.
+- Never claim that a UI was verified without browser evidence for the relevant code and environment state. Reuse earlier or worker-provided evidence when its tested revision/changed-file state, environment, workflow, viewports, and results are known and still relevant. Repeat affected checks after code, integration, environment changes, or unresolved concerns invalidate that evidence; a new task or reviewer alone does not require a rerun. When evidence is missing or stale, exercise the flow or label it unverified.
 
 ## Workflow
 
@@ -35,7 +37,7 @@ Before changing code:
 - Address loading, empty, success, error, disabled, and permission states that are directly affected by the change.
 - Keep accessibility semantics intact: labels, roles, keyboard operation, focus behavior, and meaningful status or error announcements.
 - Avoid broad visual redesigns or new dependencies unless the task requires them.
-- Add or update automated tests at the appropriate level, but retain browser validation as the final integration check.
+- Add or update automated tests when they provide meaningful behavioral or regression evidence. For reversible, low-impact changes, use proportionate existing checks rather than adding tests that mirror the edit. Retain browser validation as the integration check for the affected UI; during a review, report missing coverage instead of writing tests.
 
 ### 3. Start a Representative Local Environment
 
@@ -88,7 +90,7 @@ When a visual defect is found, fix it and repeat the relevant screenshots and in
 
 ### 6. Verify and Clean Up
 
-- Run the repository's relevant formatter, linter, type checker, unit or integration tests, build, and existing end-to-end tests.
+- Run the repository's relevant formatting, lint, type, unit/integration, build, and existing end-to-end checks. Reuse still-valid evidence; in read-only reviews, use non-fixing modes or report the constraint.
 - Keep the local environment running while diagnosing failures so logs, network traffic, and browser state remain available.
 - Remove only resources created for the task. Do not tear down pre-existing containers, namespaces, clusters, volumes, or user processes.
 - Follow [artifact-management](../artifact-management/SKILL.md) for screenshots, traces, logs, and build outputs: reuse the established output location, bound capture size/duration, retain selected useful evidence, and clean up redundant task-created attempts after verification. Keep cited evidence stable.

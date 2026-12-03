@@ -13,6 +13,8 @@ Preserve public APIs, behavior, data contracts, naming vocabulary, and operation
 
 Use this skill for Python decisions within the current task. Use `plan` for substantial planning, `implement` to execute an agreed change, and `verify` for a completion audit; a small edit does not require a full workflow.
 
+Inherit the calling workflow's scope, role, permissions, and file ownership. During planning, propose implementation and tests without applying them unless implementation is authorized. During implementation, make and verify the authorized Python changes. During a read-only review or audit, inspect and run non-fixing checks, then report needed tests, repairs, formatting, or baseline changes without editing source or tests. A delegated worker stays within its brief; this skill does not expand its assignment.
+
 Load the following references only when their branch applies:
 
 - [Data pipelines](references/data-pipelines.md): planning or changing ingestion, joins, schemas, storage, incremental processing, or rerun/recovery behavior.
@@ -21,7 +23,7 @@ Load the following references only when their branch applies:
 
 ## Extending Existing Code
 
-- Add characterization tests before restructuring unfamiliar or weakly tested behavior.
+- Before restructuring unfamiliar or weakly tested behavior, add focused characterization tests when they provide useful evidence about the affected contract. For reversible, low-impact changes, use proportionate existing checks rather than adding tests that merely mirror the edit. During a review, report missing meaningful coverage instead of writing tests.
 - Avoid creating competing architectural patterns within one cohesive subsystem.
 - Introduce SOLID boundaries at natural seams such as persistence, HTTP, filesystems, queues, clocks, and external services.
 - Prefer adapters around legacy code over broad rewrites when compatibility must be preserved.
@@ -154,7 +156,7 @@ Packages may be added without asking when the benefit is concrete and the change
 - Test behavior through public interfaces rather than private implementation details.
 - Select unit tests for domain behavior and integration tests for database, file-format, and dataframe boundaries according to the changed contract and risk. Use existing checks for reversible, low-impact edits rather than adding implementation-mirroring tests.
 - Use realistic fixtures for nulls, duplicate keys, type coercion, empty inputs, and large-enough data to exercise the selected execution path.
-- Run the project's formatter, linter, type checker, and tests using its existing commands.
+- Run the project's relevant formatting, lint, type, and test checks using its existing commands. In a read-only review, use formatter/linter check modes and report missing coverage without adding tests; report a blocked check if no non-fixing alternative exists. Apply fixes only within an authorized implementation workflow.
 - For performance changes, compare representative before-and-after timing and memory use when feasible.
 - When a persisted dataset is the output contract, read it back through the real format/engine and assert schema and values. Compare unordered results while preserving duplicate multiplicity unless order is part of the contract.
 - Base expected results on independently worked examples or explicit invariants. Validate correctness before interpreting benchmark results, and label unavailable runtime or performance evidence as unverified.

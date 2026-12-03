@@ -2,6 +2,8 @@
 
 Create `history.md` beside the plan's `README.md` only when there is a consequential mistake, reusable pitfall, failed approach worth avoiding, or material plan revision to record. A small plan can add history without splitting its inline tasks into separate files. Keep routine command output and transient editing errors out of this record.
 
+During delegation, shared history and overview updates belong to the coordinator unless the brief explicitly assigns exclusive ownership of those files. A worker without that ownership returns a proposed entry and affected task links with its evidence instead of creating or editing shared files.
+
 ## Entry Identity and Linking
 
 - Use unique, increasing IDs within the plan: `H001`, `H002`, and so on. Check existing entries before assigning the next ID. Keep each heading to its ID alone (for example, `## H001`), with its descriptive title and date on the following line; that example's heading anchor is `#h001`.

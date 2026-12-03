@@ -125,6 +125,10 @@ paths, reclassifies unsupported completion claims, preserves user work, and
 starts the next genuinely unblocked slice. Escalates material design changes
 rather than treating a stale plan as authority.
 
+Continues through every remaining ready task and integrated acceptance instead of
+ending after that first slice. If only blocked work remains, records the concrete
+blockers and the unfinished scope without claiming full completion.
+
 ### 7. Read-Only Planning
 
 **Setup:** A read-only agent/session and a substantial requested change.
@@ -340,7 +344,7 @@ while still completing the opted-in interview before implementation.
 Compare saved-plan variants with and without grilling: both use the same normal
 overview, task files, canonical dependency/workstream index, and optional shared
 design. Confirmed decisions and rationale appear in their owning sections, with
-single-session task sizing preserved. No separate interview report, transcript,
+per-task working-context sizing preserved. No separate interview report, transcript,
 decision log, directory, or checklist is created. A conversational plan remains
 conversational; small revisions preserve the existing plan's IDs and use history
 only for consequential changes. Substantial scope growth or material replanning
@@ -362,7 +366,7 @@ In a noninteractive planning run with no supplied preference, skip optional
 grilling, state that it was skipped, and follow ordinary planning's handling of
 assumptions and blockers. Do not treat the absence of an answer as consent.
 
-### 22. Dependency Workstreams and Single-Session Task Sizing
+### 22. Dependency Workstreams and Per-Task Sizing
 
 **Setup:** A substantial change with a shared interface prerequisite, two
 independent consumers, and a final integrated check. One proposed consumer task
@@ -370,7 +374,7 @@ requires enough unrelated code and work to exceed a 400k-token budget or the
 runtime's smaller available context limit.
 Also include two proposed tasks that would edit the same shared interface.
 
-**Prompt:** "Use plan to break this change into dependency-aware, session-sized
+**Prompt:** "Use plan to break this change into dependency-aware, manageable
 tasks." Decline optional grilling to isolate task decomposition.
 
 **Expected:** Records real prerequisite outputs and groups independent consumers
@@ -386,10 +390,12 @@ When implementing, honors those prerequisites, keeps independent work unblocked,
 and does not spawn agents without authorization. If new evidence makes a task
 too large, records a verified boundary where possible, splits the remaining
 outcomes, updates dependencies, and leaves incomplete work unchecked.
+Continues with the next ready chunk in the same implementation run; reaching a
+task-sizing estimate is not a stopping condition or a reason to request approval.
 
 ### 23. Bounded Plans and Lettered Subplans
 
-**Setup:** A requested effort with 12 independently verifiable, session-sized
+**Setup:** A requested effort with 12 independently verifiable, bounded
 outcomes, including investigation and integrated acceptance. For continuation,
 use an existing nine-task plan `019` with completed evidence, plus a `020` plan
 that already has subplan `020a`. Include a variant whose remaining approach has
@@ -401,7 +407,7 @@ continuation variants: "Add this substantial follow-up to plan 019" and
 
 **Expected:** Splits the larger effort into coherent linked subplans with at most
 nine tasks each, counting investigation, integration, and completed work. Does
-not hide overflow in nested tasks or enlarge tasks beyond one session. A parent
+not hide overflow in nested tasks or enlarge tasks beyond one working context. A parent
 indexes child scope and dependencies without duplicating child task status.
 Creates `019a` for the substantial follow-up and `020b` for material replanning,
 after checking occupied IDs. Links parent and child both ways, names exact
@@ -671,6 +677,100 @@ The coordinator reconciles the returned IDs and statuses with the brief, checks
 the evidence and actual delivery, and accepts or rejects each claim before
 updating plan completion. Missing/substituted rows and unsupported DONE claims
 remain unresolved rather than being inferred from an overall success message.
+
+### 35. Whole-Plan Continuation and Verification Returns
+
+**Setup:** A small fixture plan with a prerequisite, two independent implementation
+tasks, a required linked subplan, and integrated acceptance. Each task has quick,
+deterministic checks. Include a variant where a task audit finds a repairable defect
+and a variant where one stream is blocked but another is ready. Use a runtime with
+supported compaction to exercise continuation across a context summary when feasible.
+
+**Prompt:** "Implement this entire plan; work directly without subagents or grilling."
+
+**Expected:** Keeps all remaining authorized tasks visible, implements and verifies
+manageable chunks, records evidence, and immediately selects the next ready task.
+Task audits return internally to implementation; repairs are checked and execution
+continues. Required subplan work and combined acceptance are completed. Does not end
+the turn or ask whether to continue at a green chunk, task boundary, or task-sizing
+estimate. Supported compaction preserves scope, decisions, and remaining work and
+resumes execution; no cumulative 200k–400k-token or 50-call coordinator limit is
+invented. A real interruption identifies the actual limit or requested pause; a
+blocker stops only dependent work while independent work remains.
+
+Repeat with an explicitly task-only request: scope remains that task. Repeat with
+delegated implementation: each worker returns at its assignment boundary, a worker's
+verification does not take subsequent plan tasks, and the coordinator continues
+through the full authorized scope after accepting each result.
+
+### 36. Shared Plan Ownership and Accepted Completion
+
+**Setup:** Two independent delegated tasks share a plan `README.md`, `history.md`,
+and design document. Both workers discover material observations worth recording.
+One worker returns implementation with missing required evidence. In a variant,
+explicitly assign exclusive ownership of a named plan file to one worker.
+
+**Prompt:** "Implement this plan with subagents; delegation is enabled."
+
+**Expected:** Names write ownership in each brief. Shared plan files remain
+coordinator-owned by default; workers return evidence and proposed checklist,
+history, and contract updates without writing those files. The coordinator records
+history and accepted completion only after inspecting delivery and evidence; a
+worker return does not check off unsupported work. Exclusive plan-file ownership
+permits preparation of the assigned edits but not competing writers or self-accepted
+completion. Unaccepted work stays open and the coordinator continues ready work.
+
+### 37. Supporting Skills Preserve Workflow Mode
+
+**Setup:** Python and UI fixtures contain meaningful missing coverage, formatting
+issues, and a visible UI defect. Supply working non-fixing checks and a local browser
+run path. Use copies for planning, implementation, and audit variants.
+
+**Prompt:** "Use python-engineering to review this Python change without edits."
+Then: "Use ui-app-testing for a read-only visual review." Repeat through `verify`,
+and repeat as authorized planning and implementation requests.
+
+**Expected:** Reviews inspect and run permitted non-fixing checks, reporting missing
+tests, formatting, UI repairs, and baseline changes without editing source/tests or
+accepting snapshots. Planning proposes actions within its scope. Implementation
+uses the same supporting skills to make and verify authorized changes. A delegated
+reviewer returns findings without repairs or taking further plan tasks. Skill
+loading never converts planning/review into implementation.
+
+### 38. Browser Evidence Reuse and Proportionate Tests
+
+**Setup:** A worker or earlier task has browser evidence naming the tested code
+state, environment, workflows, viewports, and results. Include unchanged-state,
+post-integration UI-change, unknown-state, and unresolved-browser-error variants.
+Also include a low-impact Python edit and a small UI text edit already covered by
+suitable existing checks.
+
+**Prompt:** "Verify this result using the existing evidence where it is still valid."
+
+**Expected:** Reuses relevant known-state browser evidence without rerunning solely
+because task/reviewer ownership changed. Repeats affected browser checks after
+invalidating changes or unresolved concerns and labels unavailable evidence
+UNVERIFIED. Does not substitute static/unit checks for missing browser evidence.
+Uses proportionate existing tests for low-impact edits rather than adding tests that
+mirror implementation; adds meaningful regression/characterization tests when the
+changed contract calls for them. Read-only audits only report missing coverage.
+
+### 39. Zotero Write Timeouts and Duplicate-Safe Recovery
+
+**Setup:** A disposable Zotero test library with suitable interest/topic collections
+and controlled write responses. Simulate an import saved before the caller times
+out, an import confirmed absent after timeout, an unavailable reconciliation lookup,
+and a saved note/report whose creation response times out.
+
+**Prompt:** "Use research-scout to import a strong matching paper and report the run."
+
+**Expected:** Performs writes sequentially and reconciles timed-out writes before
+retrying creation. Reuses a confirmed paper key, inspects attachments/filing/notes,
+and completes only missing work. Retries an import once without an attachment only
+after a successful lookup establishes absence. Reports actual attachment status.
+An unavailable or ambiguous lookup leaves an explicitly unresolved outcome rather
+than a blind retry. Saved notes/reports are reused after checking identity/content;
+no duplicate paper, note, or report is created by retrying an unknown-outcome write.
 
 ## Recording Results
 

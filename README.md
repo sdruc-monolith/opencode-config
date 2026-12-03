@@ -33,7 +33,7 @@ useful independently; small tasks use a proportionate checklist and checks.
 | --- | --- | --- |
 | [plan](skills/plan/SKILL.md) | Scope a feature, migration, or complex refactor | Repository-grounded decisions, acceptance criteria, and verifiable slices |
 | [grilling](skills/grilling/SKILL.md) | Opt into a thorough interview about a plan, decision, or idea | Dependency-aware question rounds, recommended answers, and confirmed decisions |
-| [implement](skills/implement/SKILL.md) | Build an agreed change or resume a plan | Incremental implementation, progress, and verification evidence |
+| [implement](skills/implement/SKILL.md) | Build an agreed change or resume a plan | Entire authorized plan completed in manageable verified chunks, including integrated acceptance |
 | [subagents](skills/subagents/SKILL.md) | Split and coordinate delegated work or review agent results | Session-scoped delegation choice, token/call-budgeted assignments, self-contained briefs, and verified acceptance |
 | [verify](skills/verify/SKILL.md) | Audit completed work | Findings and PASS / FAIL / UNVERIFIED results against requirements |
 | [artifact-management](skills/artifact-management/SKILL.md) | Create or organize saved outputs, manage disk growth, or clean up task files | Logical file placement, output reuse, bounded storage and retention, and scoped cleanup |
@@ -63,13 +63,20 @@ through the parent plan. The coordinator inspects delivery and evidence before
 assigning more work, checks integration, and accepts each outcome; an agent finishing
 is not proof that the overall task is complete.
 
+The coordinator owns shared plan progress/history files by default. Workers return
+evidence and proposed updates unless assigned exclusive ownership of named plan
+files; only the coordinator records accepted completion after checking delivery.
+Verification returns to the calling role: coordinators continue the whole plan,
+implementation workers finish only their assignments, and read-only reviewers
+return findings without repairs.
+
 At the start of planning, `plan` asks whether you want optional grilling. Choose
 yes to load `grilling` and work through questions before continuing the plan;
 choose no to keep the normal planning workflow. An explicit choice is reused
 for that planning effort. You can also request `grilling` directly, or use
 `$grilling` in Codex. Small implementation tasks that bypass planning do not
 receive this prompt. Grilling feeds decisions into the same plan overview,
-session-sized tasks, workstreams, and optional shared design. Interview notes
+bounded tasks, workstreams, and optional shared design. Interview notes
 stay in the conversation; no separate grilling artifacts are generated.
 
 The same shared tree also includes [research-scout](skills/research-scout/SKILL.md)
@@ -81,6 +88,21 @@ continue into implementation when permissions allow it. Verification audits
 and reports; the implementation workflow handles fixes. Testing is pragmatic:
 prefer regression repros and test-first behavioral slices where valuable, and
 use the repository's own quality gates.
+
+Asking to implement or continue a plan authorizes all its remaining work, required
+linked subplans, and integrated acceptance unless the request narrows the scope.
+Task completion and verification reports are progress checkpoints: the coordinator
+continues without asking whether to proceed. Task-size estimates and worker budgets
+are not cumulative implementation-session limits. Preserve plan state across
+supported context compaction and continue; stop only for full completion, blockers
+affecting all remaining work, a requested pause, or an actual user/runtime limit.
+
+Python engineering and UI guidance inherit the active workflow. They support
+planning, implementation, and read-only review; review mode reports needed edits
+and uses non-fixing checks. Add tests where they provide meaningful behavioral
+evidence, using proportionate existing checks for low-impact changes. Browser
+evidence may be reused when its code/environment state and tested workflows remain
+valid; rerun affected checks when changes or unresolved concerns invalidate it.
 
 Organization and reuse are language-independent expectations in all three
 workflow skills: group source into cohesive domain/capability modules, keep
@@ -140,11 +162,12 @@ plan location, defaulting to `artifacts/plans/`. For example:
   whole-plan verification includes the integrated result.
 - Order tasks by real prerequisites and group independent tasks into parallel
   workstreams with clear ownership and integration points. Each task must fit
-  one agent session, aiming for roughly 200k–400k tokens of all-in work or the
-  runtime's smaller available limit, with headroom for context, implementation,
-  debugging, verification, and handoff. The range is not a minimum to consume.
-  Delegated assignments also have a cap of at most 50 tool calls. Split oversized
-  tasks before execution.
+  one bounded working context, aiming for roughly 200k–400k tokens of all-in work
+  or the runtime's smaller available limit, with headroom for context, implementation,
+  debugging, verification, and recording results. The range sizes each task; it
+  is neither a minimum to consume nor a budget for the implementation session.
+  Delegated assignments also have a cap of at most 50 tool calls per assignment.
+  Split oversized tasks into manageable chunks and continue through the plan.
 
 Use the [overview template](skills/plan/references/plan-template.md),
 [task template](skills/plan/references/task-template.md),

@@ -1,4 +1,4 @@
 interface:
   display_name: "Implement"
-  short_description: "Build planned changes in small verified steps"
-  default_prompt: "Use $implement to execute this plan, reconcile it with the current code, and verify each completed outcome."
+  short_description: "Complete entire plans in manageable verified chunks"
+  default_prompt: "Use $implement to complete this entire authorized plan, reconcile it with the current code, and work through manageable verified chunks until all required tasks, linked subplans, and integrated acceptance are complete."

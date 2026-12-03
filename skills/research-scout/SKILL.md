@@ -22,7 +22,7 @@ Research-interest source of truth:
 Zotero app reliability:
 - Zotero access depends on the local Zotero app. Before the first Zotero read or write, if Zotero calls fail because the app/API is unavailable, start Zotero with `open -a Zotero`, wait briefly, and retry.
 - If Zotero was already running but local Zotero calls keep failing, restart it once with `osascript -e 'quit app "Zotero"'`, then `open -a Zotero`, wait for it to initialize, and retry the failed operation.
-- Do not loop indefinitely. Try one start/restart recovery cycle, then continue conservatively if possible and mention the Zotero availability issue in the run report.
+- Do not loop indefinitely. Try one start/restart recovery cycle, then continue conservatively if possible and mention the Zotero availability issue in the run report. Before repeating any write whose outcome is unknown, reconcile it under the filing rules below; restarting the app does not establish that a write failed.
 
 Collection semantics:
 - Treat the top-level `Research Interests` collection as an organizational/reporting collection, not the default destination for imported papers.
@@ -40,7 +40,8 @@ Discovery workflow:
 Zotero filing rules:
 - Add each imported paper using its arXiv URL or DOI, with PDF attachment when available.
 - Perform Zotero write operations sequentially, not in parallel. Finish one import, collection assignment, and note creation before starting the next paper.
-- If an import with `attach_mode: auto` times out, retry that paper once with `attach_mode: none`, then continue with notes/reporting and mention that the PDF attachment was skipped.
+- Treat a timed-out Zotero write as an unknown outcome, not proof that nothing was saved. Before retrying an import, re-query by DOI or arXiv ID/URL, with title as a fallback, and inspect any matching item's attachments, collections, and notes. If it exists, reuse its key and complete only missing filing/note work. If absence is established after a successful lookup, retry that import once with `attach_mode: none`; report whether the PDF is actually missing rather than assuming it was skipped. If the lookup fails or identity remains ambiguous, do not retry creation; report the unresolved outcome and continue independent work.
+- Apply the same reconciliation to timed-out note/report creation: inspect the parent or target collection for the expected title and content before creating another copy. Reuse confirmed writes, complete missing work only, and report unresolved write outcomes instead of blindly repeating them.
 - File it into the best existing topic or specific collection by comparing the paper's actual contribution against the current Zotero collection names and nearby items. Prefer the most specific good fit, but use a broader topic collection when the match is cross-cutting or uncertain.
 - Do not ask interactive questions. If no ideal collection exists, file the paper into the closest existing collection and report the compromise. Only create a new collection when the user explicitly requests it in the `user_prompt` contents.
 - Add useful tags such as `research-scout`, `alphaxiv`, and short topic tags inferred from the paper and chosen collection. For exploratory/trending additions, also add `adjacent-interest` or `trending` as appropriate.
