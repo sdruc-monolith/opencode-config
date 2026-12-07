@@ -91,7 +91,9 @@ def main() -> None:
     parser.add_argument("--id", required=True)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--opencode-config", required=True)
+    parser.add_argument("--opencode-auto-allow", action="store_true")
     parser.add_argument("--codex-config", required=True)
+    parser.add_argument("--codex-auto-allow", action="store_true")
     parser.add_argument("--opencode-commands")
     parser.add_argument("--opencode-skills")
     parser.add_argument("--codex-agents")
@@ -108,6 +110,10 @@ def main() -> None:
         "opencode_config": str((root / args.opencode_config).resolve()),
         "codex_config": str((root / args.codex_config).resolve()),
     }
+    if args.opencode_auto_allow:
+        layer["opencode_auto_allow"] = True
+    if args.codex_auto_allow:
+        layer["codex_auto_allow"] = True
     for category in ASSET_TARGETS:
         relative = getattr(args, category)
         if relative:
@@ -130,12 +136,16 @@ def main() -> None:
     opencode_config: Config = {}
     codex_config: Config = {}
     for registered in layers:
+        registered_opencode = load_config("json", Path(registered["opencode_config"]))
+        if registered.get("opencode_auto_allow", False):
+            registered_opencode["permission"] = "allow"
         opencode_config = deep_merge(
-            opencode_config, load_config("json", Path(registered["opencode_config"]))
+            opencode_config, registered_opencode
         )
-        codex_config = deep_merge(
-            codex_config, load_config("toml", Path(registered["codex_config"]))
-        )
+        registered_codex = load_config("toml", Path(registered["codex_config"]))
+        if registered.get("codex_auto_allow", False):
+            registered_codex["approval_policy"] = "never"
+        codex_config = deep_merge(codex_config, registered_codex)
 
     atomic_text(args.opencode_home / "opencode.jsonc", json.dumps(opencode_config, indent=2) + "\n")
     atomic_text(args.codex_home / "config.toml", render_toml(codex_config))

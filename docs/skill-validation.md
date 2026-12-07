@@ -29,11 +29,20 @@ confirm both outputs update. Also test migration from the old split-source
 registry, preserving later overlay precedence. Keep the state-home override:
 it prevents a smoke test from changing the real layer registry.
 
-Run the repository's metadata and installation regression tests with:
+Run the repository's metadata, installation, and cleanup regression tests with:
 
 ```sh
-python3 -B -m unittest discover -s scripts -p 'test_skills.py' -v
+uv run --with 'tqdm>=4.67,<5' python -B -m unittest discover -s scripts -p 'test_*.py' -v
 ```
+
+Installer option tests use isolated runtime/state homes to check the default and
+`--auto-allow` modes, removal on normal reinstall, persistence across layer rebuilds,
+later-layer precedence for both runtimes, preservation of unrelated Codex settings,
+and help/invalid-option handling.
+
+Cleanup tests additionally exercise read-only previews, SQLite transaction and
+compaction recovery, database alias handling, and `tqdm` terminal rendering. The
+shell end-to-end suite is `sh scripts/test-cleanup-sessions.sh`.
 
 Check discovery through each runtime's available skill-listing interface in an
 isolated configuration. In OpenCode, `opencode debug skill` lists available

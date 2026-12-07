@@ -24,6 +24,111 @@ copied into their runtime directories. The installer does not create symlinks.
 Both runtimes receive their skills from the same `skills/` tree. Installed
 copies are deployment outputs; edit the source once and rerun `./install.sh`.
 
+### Optional auto-allow for OpenCode and Codex
+
+Install with auto-allow enabled for both runtimes:
+
+```sh
+./install.sh --auto-allow
+```
+
+This sets OpenCode `permission` to `"allow"` and Codex `approval_policy` to
+`"never"`. A normal `./install.sh` uses the source configuration's normal settings:
+no OpenCode permission override and Codex `approval_policy = "on-request"`.
+Reinstalling without the flag removes this layer's previous auto-allow choices.
+The choices are stored with the generic layer registration and preserved when
+other layers are applied; later layers and runtime agent/project rules retain
+their precedence.
+
+Quit and restart OpenCode and start a new Codex session after installing to load
+the updated configuration.
+
+## Session cleanup
+
+The cleanup implementation uses Python 3.11+, `argparse`, SQLite, and `tqdm`.
+Run `scripts/cleanup-sessions` directly. Its executable Python entry point uses
+`uv` and the adjacent lockfile to supply `tqdm` automatically; no shell wrapper or
+long launcher command is needed. Install `uv` first if it is not already available.
+
+Preview keeping the newest 5% of messages in each session, or the newest 10
+messages, whichever is greater, in both OpenCode databases:
+
+```sh
+./scripts/cleanup-sessions --keep-percent 5 --list
+```
+
+Use `--keep-percent 10` to retain 10% instead. Percentages are whole numbers from
+1 to 100, rounded up independently per session in each database. At 5%, a session
+with 401 messages keeps 21; one with 120 keeps 10; one with 7 keeps all 7. The newest
+messages are determined by creation time, with message ID breaking timestamp ties.
+The keep count is fixed before batching, so it does not shrink during execution.
+Each new invocation uses the messages then present; rerunning can trim further.
+
+After checking the preview, close OpenCode and apply the same retention rule:
+
+```sh
+./scripts/cleanup-sessions --keep-percent 5 --execute
+```
+
+Interactive execution displays `tqdm` progress bars with deleted/total counts,
+percentage complete, throughput, and ETA, per database and (for percentage
+retention) per session. Redirected output uses readable batch progress lines.
+After deletion, named phases show foreign-key checks, WAL checkpointing,
+compaction, copy validation, replacement, and temporary-file cleanup. These
+unknown-duration phases refresh elapsed time every five seconds (or emit
+"still running" lines when redirected) without inventing a completion percentage.
+The command reports "Cleanup finished" only after validation and compaction end;
+a deletion bar reaching 100% does not mean the whole command has finished.
+`--batch-size N` controls records per transaction: the defaults are 1,000 messages
+for trimming and 10 sessions for whole-session deletion. Cleanup uses
+one SQLite connection per database, snapshots candidate IDs and sync-event
+references once, and checkpoints the write-ahead log after the batches rather
+than after every batch. Progress is tracked from committed deletion counts.
+
+Both message-trimming modes preserve all session records and remove the deleted
+messages' parts and matching sync events. Repeat `--keep-session ID` to protect
+specific sessions and their messages.
+
+Age-based cleanup is also available:
+
+```sh
+# Trim messages created more than seven days ago, keeping session records
+./scripts/cleanup-sessions --trim-days 7 --list
+
+# Delete whole sessions not updated in the last 30 days
+./scripts/cleanup-sessions --days 30 --list
+```
+
+`--days`, `--trim-days`, and `--keep-percent` are mutually exclusive. Without a
+retention option, the default is whole-session deletion after 30 days. Every mode
+defaults to a dry run; add `--execute` after closing OpenCode to apply changes and
+compact the databases. `--trim-days` uses creation time even for recently updated
+messages.
+
+Use repeatable `--session ID` filters to target only named sessions in any mode:
+
+```sh
+./scripts/cleanup-sessions --keep-percent 5 \
+  --session ses_FIRST --session ses_SECOND --list
+./scripts/cleanup-sessions --days 30 --session ses_FIRST --list
+```
+
+Both `--session ID` and `--session=ID` are supported. The selected retention rule
+still applies; percentage retention does not impose an age cutoff. Matching is exact,
+child sessions are not automatically selected, and `--keep-session` wins if an ID
+is both selected and protected. Omit `--session` to retain the all-sessions behavior.
+Whole-session deletion refuses a selected parent if a child would be retained
+because of its age, inclusion filter, or protection.
+After checking the preview, close OpenCode and add `--execute` to apply it.
+
+Run the cleanup command's end-to-end fixture tests with
+`sh scripts/test-cleanup-sessions.sh`. Python regression tests also
+cover terminal progress, interruption rollback, and compaction recovery:
+
+```sh
+uv run --with 'tqdm>=4.67,<5' python -B -m unittest discover -s scripts -p 'test_*.py' -v
+```
+
 ## Engineering skills
 
 Use **plan → implement → verify** for substantial changes. Each skill is also

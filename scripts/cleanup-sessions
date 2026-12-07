@@ -1,0 +1,19 @@
+#!/usr/bin/env -S uv run --locked --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["tqdm>=4.67,<5"]
+# ///
+"""Clean up OpenCode history with automatically resolved progress dependencies."""
+
+try:
+    from opencode_cleanup.cli import main
+except ModuleNotFoundError as error:
+    if error.name != "tqdm":
+        raise
+    raise SystemExit(
+        "tqdm is required. Run this executable directly with uv installed, "
+        "or run this script in a Python environment with tqdm installed."
+    ) from None
+
+if __name__ == "__main__":
+    raise SystemExit(main())
