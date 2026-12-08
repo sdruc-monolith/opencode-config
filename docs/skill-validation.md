@@ -416,10 +416,11 @@ continuation variants: "Add this substantial follow-up to plan 019" and
 
 **Expected:** Splits the larger effort into coherent linked subplans with at most
 nine tasks each, counting investigation, integration, and completed work. Does
-not hide overflow in nested tasks or enlarge tasks beyond one working context. A parent
-indexes child scope and dependencies without duplicating child task status.
+not hide overflow in nested tasks or enlarge tasks beyond one working context.
+Every plan owns concrete tasks; none is an empty index or placeholder.
 Creates `019a` for the substantial follow-up and `020b` for material replanning,
-after checking occupied IDs. Links parent and child both ways, names exact
+after checking occupied IDs and writing concrete tasks. Vague future work stays
+in the existing overview. Links parent and child both ways, names exact
 cross-plan prerequisites and acceptance, preserves IDs/evidence/history, and
 identifies transferred or superseded work and its new owner. Does not keep
 rewriting the original task graph just because it remains below the cap.

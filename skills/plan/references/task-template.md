@@ -18,8 +18,7 @@ What observable capability exists when this task is complete, and which whole-pl
 
 ## Task Size and Workstream
 
-- Bound this task to one working context, aiming for roughly 200k–400k tokens of all-in work or the runtime's smaller available limit, including required context, source/tool output, implementation, debugging, verification, and recording the result. Leave headroom and move to the next ready task when complete; do not treat the range as a minimum or a cumulative implementation-session budget. For delegation, include the per-assignment at-most-50-tool-call cap from [subagents](../../subagents/SKILL.md). Explain the scope and context choices that make it fit; do not invent precise token estimates.
-- If it does not fit, split it into smaller verifiable outcomes before declaring it ready. Do not defer its necessary tests merely to fit the budget or assume compaction will make an oversized task manageable.
+- Explain how the scope and required context fit [task sizing](../SKILL.md#3-slice-the-work), including tests and evidence. Split oversized tasks before readiness; do not invent precise token estimates. Delegated assignments also follow [worker budgets](../../subagents/SKILL.md#2-split-work-by-verifiable-outcome).
 - Identify the workstream and owned files/modules, the concrete outputs consumed by other tasks, and any shared-edit or interface constraints. Use the overview's canonical dependencies and workstream map; do not add a competing status list here.
 
 ## Preconditions
@@ -48,13 +47,13 @@ A short ordered sequence of coherent actions. Include relevant module moves/extr
 
 Record the checks actually performed, their outcomes, and the revision/worktree scope covered. Link detailed reports or logs where they belong. Summarize meaningful decisions or deviations and update their authoritative definitions when necessary.
 
-Record consequential mistakes, pitfalls, and revisions using [the history template](history-template.md), after correcting current instructions. Add descriptive, comma-separated links to the relevant entries beside this task's README checklist item; reuse the same entry on other affected tasks. Keep the lesson and its explanation in history rather than copying it into separate logs.
+Record consequential events using [the history template](history-template.md), correcting current instructions first and linking affected checklist items.
 
 Only after this evidence supports the task's acceptance should the implementer check the corresponding entry in `README.md` and update its next task. A blocked required check leaves the task unchecked, even if the code is implemented. Keep progress status in the overview, not in a second checklist here.
 
-For delegated work, the brief's file ownership takes precedence over these recording steps. Return evidence and proposed overview/history/design updates for coordinator-owned files; edit them only when explicitly assigned exclusive ownership. The coordinator records accepted completion after reviewing the delivery.
+For delegated work, honor the brief's write ownership and [shared-plan rules](../../subagents/SKILL.md#2-split-work-by-verifiable-outcome); the coordinator accepts completion.
 
-During whole-plan implementation, continue immediately to the next ready task, including required linked subplans and integrated acceptance. Completing this task or recording its verification does not end the implementation turn. Delegated workers return to their coordinator at their assignment boundary; the coordinator owns continued execution.
+Continue under the [whole-plan execution contract](../../implement/SKILL.md#whole-plan-execution-contract); workers return at their assignment boundary.
 
 ## Blockers and Handoff
 

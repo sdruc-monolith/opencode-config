@@ -8,7 +8,7 @@ Use this in the task tool's prompt or normal assignment channel. Always include 
 - **Work type:** Research, implementation, or read-only review.
 - **Root and working directory:** Exact selected worktree and where commands run; where the delivered result must land.
 - **Authorization:** Relevant user scope and current session delegation choice. Honor that choice without re-asking. No further delegation unless separately authorized and supported; no implicit commit, push, PR, or tracker actions.
-- **Budget:** Select an all-in token budget targeting roughly 200k–400k tokens, reduced for smaller runtime/context limits, and a cap of at most 50 tool invocations under the [worker defaults](../SKILL.md#2-split-work-by-verifiable-outcome). Include context loading, checks, and handoff; return at the first limit and earlier when finished. Do not impose a minute-based deadline unless the user/runtime requires one. State any accounting/enforcement limitation.
+- **Budget:** Selected all-in token and tool-call limits under [worker defaults](../SKILL.md#2-split-work-by-verifiable-outcome), including checks and return; state accounting limitations and any explicit user/runtime deadline.
 
 ## Context and Boundaries
 
@@ -16,18 +16,16 @@ Use this in the task tool's prompt or normal assignment channel. Always include 
 - **Settled contract:** Inputs/outputs, interfaces, invariants, error cases, decisions, and existing implementations to reuse.
 - **Prerequisites:** Ready outputs and where to find them; what to report if one is false or missing.
 - **Write ownership:** Exact files/modules this worker owns, existing user edits to preserve, and other active owners. For research/review, state that source edits are prohibited.
-- **Plan updates:** Shared overview, history, and design files remain coordinator-owned unless this brief names exclusive worker ownership. Return evidence and proposed updates for files outside that ownership. Do not mark canonical completion; the coordinator does that after accepting the result.
+- **Plan updates:** Follow [shared-plan ownership](../SKILL.md#2-split-work-by-verifiable-outcome). Name any exclusive worker ownership; otherwise return proposed updates. The coordinator accepts completion.
 - **Execution constraints:** Shared fixtures, databases, services, ports, build outputs, or integration steps requiring serialization or supported isolation.
-- **Size and stop conditions:** One coherent investigation/implementation/review within the token/call budget, with room for checks and return. Name entry points and search/ownership boundaries; a multi-file feature is suitable when explicitly scoped and within budget. Return early if initial inspection shows missing prerequisites, consequential decisions, ownership conflicts, unavailable access, or work that cannot fit. State the exit condition for investigations. Do not widen the search or try unrelated fixes to fill the budget.
-- **Return boundary:** Complete only this packet, then return. Do not pick up subsequent plan tasks, follow a whole-plan implementation loop, renew the budget, or resume automatically after a partial result. The coordinator decides the next assignment.
+- **Stop conditions:** Entry points and search boundaries; investigation exit condition. Return early for missing prerequisites/decisions, ownership conflicts, unavailable access, or oversized scope. Diagnose failed checks within the remaining budget, then return partial work and the smallest follow-up.
+- **Return boundary:** Return when complete, blocked, or at the first budget limit. Do not take subsequent plan tasks, widen scope, renew budgets, or resume automatically; the coordinator assigns follow-up work.
 
 ## Assigned Tasks (Required)
 
-The orchestrator supplies an ordered list with stable IDs. Preserve existing plan
-IDs when suitable; otherwise use assignment-local IDs such as A1, A2. Each item
-has an action/deliverable, acceptance criteria, and dependencies where needed.
-One item is enough for a simple assignment. The worker may track internal steps,
-but may not replace or expand this assigned list without coordinator agreement.
+Supply an ordered list with existing plan IDs or assignment-local IDs such as A1.
+One item is enough. Workers may track internal steps but need coordinator
+agreement to change assigned items.
 
 | ID | Assigned task | Acceptance criteria | Depends on |
 | --- | --- | --- | --- |
@@ -42,10 +40,9 @@ but may not replace or expand this assigned list without coordinator agreement.
 
 ## Required Final Return
 
-The final output must lead with the status of the orchestrator's assigned list,
-not a replacement summary or the worker's own rewritten checklist. Return one row
-for every original task, using the same IDs, task text, and order, even when work
-is blocked or the budget is exhausted. Do not omit, merge, or renumber items.
+Lead with one row per original task, preserving IDs, task text, and order,
+including unfinished/unstarted work. Do not substitute a narrative summary,
+omit tasks, merge them, or renumber them.
 
 | ID | Assigned task | Status | Evidence / checks | Remaining work / blocker |
 | --- | --- | --- | --- | --- |
@@ -54,61 +51,19 @@ is blocked or the budget is exhausted. Do not omit, merge, or renumber items.
 
 Task statuses mean:
 
-- **DONE:** All of this item's acceptance criteria are supported by current
-  evidence, including its required checks. Implementation without required
-  verification is not DONE.
-- **PARTIAL:** Some work is complete, but implementation, checks, or acceptance
-  remain unfinished or failing. State what exists and what remains.
-- **BLOCKED:** The item cannot proceed because a prerequisite, access, decision,
-  or other dependency is missing. State the blocker, any partial work, and the
-  smallest action needed to unblock it.
-- **NOT_STARTED:** No work was done on this item. State why, such as reaching the
-  assignment budget before starting it or waiting for an earlier item.
+- **DONE:** Current evidence establishes that all acceptance criteria and required checks pass.
+- **PARTIAL:** Work exists, but implementation/checks/acceptance remain unfinished or failing; state the remainder.
+- **BLOCKED:** A missing prerequisite, access, decision, or dependency prevents progress; state partial work and the smallest unblock action.
+- **NOT_STARTED:** No work done; state why.
 
-Within the evidence column or concise supporting details, record check/criterion
-results as PASS, FAIL, or UNVERIFIED; those evidence results are distinct from
-task status. Include exact commands, working directories, outcomes/exit status,
-and the revision or changed-file state checked. Separate baseline failures, new
-failures, and checks not run with their reasons. Research findings cite source
-paths/URLs; implementation lists changed paths.
+Record check/criterion results as PASS, FAIL, or UNVERIFIED, distinct from task
+status. Include exact commands, working directories, outcomes/exit status, and
+the revision or changed-file state checked. Separate baseline/new failures and
+unrun checks with reasons. Distinguish inspection, executed evidence, and inference.
+Research cites source paths/URLs; implementation lists changed paths.
 
-After the table, add only necessary budget usage/accounting limitations,
-unresolved decisions, partial-edit details, integration checks, and proposed
-follow-ups. Label new discoveries separately rather than adding tasks to the
-assigned list or treating them as authorized work. Keep raw output bounded;
-include useful failure excerpts or existing evidence paths. The coordinator
-verifies these worker-reported statuses before accepting work or updating the
-parent plan's completion state.
-
-## Example: A Bounded Investigation
-
-The following paths and commands are illustrative; replace them with the actual repository's inspected paths before dispatch.
-
-> Research only; do not edit source. In the selected `/work/service` worktree,
-> identify whether the named payment-retry handler reuses a persisted request
-> identity after a lost response. Use an all-in planning budget of roughly 300k
-> tokens, capped by the runtime's smaller available context with reporting
-> headroom, and at most 50 tool invocations. Return at the first limit or sooner
-> when the question is answered; there is no minute-based deadline. Delegation is
-> enabled for this investigation; do not launch further agents or ask the user
-> again. Read `AGENTS.md`, then the retry contract in `docs/payments.md` and its
-> named handler and persistence helper/tests. Limit the investigation to that
-> retry path and its immediate persistence boundary. Assigned tasks:
->
-> 1. **A1 — Locate the retry request identity.** Acceptance: cite the named handler
->    and persistence helper showing where the identity is read or stored.
-> 2. **A2 — Trace retry after a committed write and lost response.** Depends on A1.
->    Acceptance: state whether the identity is reused, with authoritative code
->    references and any relevant test evidence; identify unverified behavior.
->
-> Return early if resolving
-> it requires a wider architecture investigation or missing dependency; do not
-> audit all payment failures or propose a new payment design. Stop once that
-> question has traceable evidence. Return file/symbol references, distinguish
-> code inspection from executed evidence, name relevant existing tests and any
-> check commands you actually ran from `/work/service`, and identify the smallest
-> follow-up needed for any unverified case. The coordinator will validate the
-> decisive claims before assigning another packet. Return after this assignment;
-> do not continue to implementation or renew the budget yourself. Your final
-> output must start with the task-status table for A1 and A2, preserving their
-> task text and order, with evidence and any remaining work/blockers for each.
+After the table, include only needed budget usage/accounting limitations,
+decisions, partial edits, integration notes, and proposed follow-ups. Label new
+discoveries separately; they do not expand authorization. Bound raw output to
+useful excerpts or evidence links. Worker statuses remain proposals until
+coordinator acceptance.

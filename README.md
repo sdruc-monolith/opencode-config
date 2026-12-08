@@ -250,6 +250,8 @@ plan location, defaulting to `artifacts/plans/`. For example:
   replanning rather than repeatedly rewriting an existing plan. Link parent and
   child both ways, preserve IDs and evidence, and keep task status with its
   owning plan. Small corrections stay in place; historical plans need no rewrite.
+- Every plan owns 1–9 concrete tasks with acceptance criteria and verification.
+  No empty or index-only plans; keep vague follow-ups in the existing overview.
 - Each task file describes one coherent, independently verifiable outcome:
   required context, settled design/contracts, implementation steps, verification,
   evidence, and blockers. Keep implementation and its tests together.

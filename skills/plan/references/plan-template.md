@@ -12,8 +12,7 @@ The user-visible or caller-visible outcome, chosen approach, and why it matters,
 
 - What is implemented and verified, what remains, and the immediate blocker if any.
 - Source repository/worktree and baseline revision when known. Explicitly define the selected implementation worktree root for source paths and commands; document links are relative to this plan directory. An external plan or artifacts location is not a destination for implementation code.
-- Parent and related plans, linked by title. State exactly what this plan supersedes, if anything.
-- For a parent coordinating subplans, link each child and summarize its scope, dependencies, and handoff. Link back to the parent from each child; keep child task status in the child's own checklist.
+- Parent and related plans, linked by title with dependencies and any superseded scope. Each plan owns its checklist.
 
 This is a brief orientation, not a second progress list. The checklist below is authoritative for individual task status and dependencies.
 
@@ -34,7 +33,7 @@ Index shared design sections and supporting reports here with a short descriptio
 
 ## Checklist and Task Index
 
-Use one entry per task, with at most nine tasks total, including investigation, integration, and completed tasks. Split larger efforts or substantial replanning into linked lettered subplans such as `019a` or `020b`; do not hide overflow in nested tasks or duplicate child checklists here. Follow the skill's [bounded-plan rules](../SKILL.md#keep-plans-bounded-and-prefer-subplans).
+Include 1–9 concrete tasks under the [bounded-plan rules](../SKILL.md#keep-plans-bounded-and-prefer-subplans), each sized using [Slice the Work](../SKILL.md#3-slice-the-work). No empty/index-only plans or duplicated child checklists.
 
 Replace each title with a relative Markdown link to its task file; for a README-only plan, link to the inline work section. T01 corresponds to `01_<task-name>.md`. These are illustrative incomplete entries to replace with the actual task graph:
 
@@ -43,15 +42,13 @@ Replace each title with a relative Markdown link to its task file; for a README-
 - [ ] **T03: Output writer** — pending; workstream: storage; depends on T01 for the output contract and fixtures.
 - [ ] **T04: Integrated verification** — pending; workstream: integration; depends on T02 and T03 for the verified transformation and writer.
 
-Keep task IDs stable. Order entries for readability, but express all actual blockers explicitly; an independent task need not wait just because it appears later. A pending task becomes ready when prerequisites and consequential decisions are settled. Use blocked with a reason for unresolved decisions or environment constraints, and in progress for active work.
+Keep IDs stable and dependencies explicit; numbering is not execution order. Use pending, ready (prerequisites and decisions settled), blocked with a reason, or in progress.
 
-In this example, T02 and T03 are parallel-ready after T01; neither depends on the other. Group independent tasks into named workstreams and describe each stream's owned files/modules, inputs, outputs, and integration point. Resolve shared-edit conflicts or unsettled interfaces before treating streams as independent. Keep all task status and dependency edges in this single checklist. If the work is inherently sequential, explain the real prerequisites rather than inventing parallelism.
-
-Every task must fit one bounded working context, aiming for roughly 200k–400k tokens of all-in work or the runtime's smaller available limit, with headroom for unexpected findings. Include context loading, implementation, debugging, verification, and recording the result; move on when complete rather than filling the range. This guideline sizes individual tasks, not the implementation session. When implementation is authorized, continue through all remaining plan tasks, required linked subplans, and whole-plan acceptance; a task boundary is a progress checkpoint, not a stopping condition. Delegated assignments also have a cap of at most 50 tool calls under [subagents](../../subagents/SKILL.md), applying only to each worker assignment. Split oversized tasks into verifiable outcomes before marking them ready; a workstream can contain several such tasks.
+Here T02 and T03 are parallel-ready after T01. Describe each workstream's ownership, inputs, outputs, and integration point. Resolve shared-edit/interface conflicts first; do not invent parallelism for sequential work. This checklist owns all task status and dependency edges.
 
 Only checked entries are completed. Attach concise verification evidence or a report link when checking an entry. Code implemented with required verification outstanding stays unchecked with the gap stated. Task documents may contain acceptance criteria and results, but do not maintain a competing progress checklist or status field.
 
-When a task has a meaningful mistake, pitfall, or revision, add `History:` followed by descriptive, comma-separated links beside its checklist item (an indented continuation line is fine). Targets use stable entry anchors such as `history.md#h001`. Use [the history template](history-template.md) for the exact format; create the file and links only when an event occurs. Update corrected instructions in their owning task/design, and link shared events from every affected checklist item rather than duplicating their explanations.
+Add checklist-linked history for consequential events using [the history template](history-template.md); keep corrected instructions in their owning task/design.
 
 ## Whole-Plan Acceptance
 
