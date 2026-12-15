@@ -14,9 +14,10 @@ Use this in the task tool's prompt or normal assignment channel. Always include 
 
 - **Read first:** Applicable project instructions, skills, task/acceptance criteria, and exact required reference sections in order. Include necessary facts the worker cannot access through those references.
 - **Settled contract:** Inputs/outputs, interfaces, invariants, error cases, decisions, and existing implementations to reuse.
-- **Prerequisites:** Ready outputs and where to find them; what to report if one is false or missing.
+- **Prerequisites:** Settled outputs and available inputs/tools/environment for both implementation and the worker's checks. Resolve known missing prerequisites before dispatch; state what to report for unexpected mismatches.
 - **Write ownership:** Exact files/modules this worker owns, existing user edits to preserve, and other active owners. For research/review, state that source edits are prohibited.
 - **Plan updates:** Follow [shared-plan ownership](../SKILL.md#2-split-work-by-verifiable-outcome). Name any exclusive worker ownership; otherwise return proposed updates. The coordinator accepts completion.
+- **Live tracking:** Maintain the worker's native harness checklist for the assigned IDs at start and each transition under the [progress contract](../../implement/SKILL.md#progress-tracking-contract). Keep incomplete/blocked items open and reconcile before returning. Worker-local completion does not mark the coordinator's plan accepted.
 - **Execution constraints:** Shared fixtures, databases, services, ports, build outputs, or integration steps requiring serialization or supported isolation.
 - **Stop conditions:** Entry points and search boundaries; investigation exit condition. Return early for missing prerequisites/decisions, ownership conflicts, unavailable access, or oversized scope. Diagnose failed checks within the remaining budget, then return partial work and the smallest follow-up.
 - **Return boundary:** Return when complete, blocked, or at the first budget limit. Do not take subsequent plan tasks, widen scope, renew budgets, or resume automatically; the coordinator assigns follow-up work.
@@ -35,7 +36,7 @@ agreement to change assigned items.
 ## Acceptance and Verification
 
 - Observable criteria, relevant examples and edge cases, and the intended behavioral/output boundary.
-- Known check commands, working directories, and expected results. State commands/environment still to discover rather than inventing them.
+- Runnable worker-owned check commands, setup, working directories, and expected results. Resolve feasibility before dispatch; do not make independent review or unavailable external validation part of the completion gate.
 - Evidence to return: changed paths or findings with authoritative source locations, concrete results, failures and blockers. Never report unrun checks as passing or weaken the criterion to fit available tools.
 
 ## Required Final Return
@@ -55,6 +56,10 @@ Task statuses mean:
 - **PARTIAL:** Work exists, but implementation/checks/acceptance remain unfinished or failing; state the remainder.
 - **BLOCKED:** A missing prerequisite, access, decision, or dependency prevents progress; state partial work and the smallest unblock action.
 - **NOT_STARTED:** No work done; state why.
+
+Construct assignments for DONE delivery. PARTIAL/BLOCKED describe unexpected
+prerequisites, failed task-owned checks, or genuine limits, not normal milestones.
+Passing all task-owned checks is sufficient for DONE; post-plan review is separate.
 
 Record check/criterion results as PASS, FAIL, or UNVERIFIED, distinct from task
 status. Include exact commands, working directories, outcomes/exit status, and

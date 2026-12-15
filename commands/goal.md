@@ -18,7 +18,7 @@ Work from evidence:
 Use the current worktree and external state as authoritative. Previous conversation context can help locate relevant work, but inspect the current state before relying on it. Improve, replace, or remove existing work as needed to satisfy the actual objective.
 
 Progress visibility:
-If update_plan is available and the next work is meaningfully multi-step, use it to show a concise plan tied to the real objective. Keep the plan current as steps complete or the next best action changes. Skip planning overhead for trivial one-step progress, and do not treat a plan update as a substitute for doing the work.
+For multi-step work, use the available native checklist tool (such as update_plan or todowrite) before starting. Construct achievable tasks that include their own implementation and runnable checks. Mark work in progress before acting; record completion in both the saved plan and harness as soon as those checks pass, before moving on. Pending independent post-plan review does not keep a task partial; failed task-owned checks do. Preserve IDs and remaining scope when replacing the list, and update genuine blockers/scope changes immediately. Reconcile both views against evidence after resume and before a final response. State unavailable updates explicitly. Skip checklist overhead for trivial work; a narrative is not an update.
 
 Fidelity:
 - Optimize each turn for movement toward the requested end state, not for the smallest stable-looking subset or easiest passing change.

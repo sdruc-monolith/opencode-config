@@ -11,7 +11,7 @@ Use only when a user-requested pause, an explicit user/runtime limit, or blocker
 ## Current State
 
 - Branch/revision if available; relevant staged, unstaged, and untracked changes.
-- Link the canonical progress checklist and relevant evidence instead of maintaining a second task-status list in this handoff.
+- Reconcile the canonical checklist and native harness view under the [progress contract](../SKILL.md#progress-tracking-contract) before handing off. Link the saved checklist and evidence instead of duplicating task status here; note any failed/unavailable update and the exact unsaved correction.
 - In-progress slice and incomplete edits that the next session must understand.
 - Existing user work that overlaps this task.
 - If delegation was considered or used: current session choice and scope, active assignment/agent IDs, owners, budgets and complete/blocked/budget-limited returns, accepted work, and any pending ownership transfer. Preserve the choice across compaction within this session; a new session must establish its own authorization under [subagents](../../subagents/SKILL.md).

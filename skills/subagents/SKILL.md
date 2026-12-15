@@ -17,7 +17,7 @@ Delegate coherent work units with explicit scope, budgets, and return conditions
 ## 2. Split Work by Verifiable Outcome
 
 - Delegate when a bounded investigation, implementation slice, or review can progress with limited coordination. Keep trivial edits, tightly coupled changes, and unsettled cross-cutting design with the coordinator when delegation would cost more than it helps. Do not invent parallel work merely to use more agents.
-- Give each assignment one coherent investigation, implementation outcome, or review, with observable acceptance criteria and named ownership boundaries. A scoped feature or multi-file change is suitable when it fits the budget and settled contracts. Keep implementation, relevant tests, and necessary documentation together; avoid open-ended "investigate and fix everything" assignments or whole plans with unrelated outcomes. Do not split code from its tests merely to shorten the assignment.
+- Give each assignment one self-sufficient outcome with observable acceptance and ownership. Include implementation, tests, runnable check setup, evidence, and documentation within the worker's tools/environment and budget. Do not assign "implement now, have someone else verify later," plan routine partial returns, or bundle unrelated outcomes. Independent review is separate post-plan work.
 - **Default worker budget:** aim for roughly 200k–400k tokens of all-in work and allow up to 50 tool invocations. Use the runtime's smaller available context limit when needed and leave headroom for verification and the final return. Include instructions/context loading, source and tool output, investigation, reasoning, edits, checks, and handoff. This is a sizing range, not a minimum to consume: finish and return as soon as the outcome is complete.
 - Put the selected token budget and a cap of at most 50 tool calls in every brief. Count individual tool calls inside batches; do not conceal unbounded work in one script or long-running command. Return before exhausting the token budget or at the tool-call cap, whichever comes first. There is no default minute-based deadline; honor any explicit user/runtime time limit. Workers may not renew their budget, launch continuation agents, or use compaction to reset accounting. Increasing the token range or 50-call cap requires explicit user authorization. If token accounting is unavailable, state that limitation, use a conservative context estimate and the observable call count, and do not claim runtime enforcement that does not exist.
 - Split plan tasks into assignments only when budget, ownership, or prerequisites require it, not elapsed minutes. Worker limits are not a coordinator/session budget. Keep dispatch details in briefs and evidence; follow [bounded-plan rules](../plan/SKILL.md#keep-plans-bounded-and-prefer-subplans) without creating a plan for each dispatch or hiding extra outcomes.
@@ -41,7 +41,7 @@ Use the [delegation brief and return format](references/delegation-brief.md) in 
 
 ## 4. Dispatch and Coordinate
 
-- Track assignments, their task-list IDs, owners, agent/task IDs, prerequisites, and acceptance state in the existing progress mechanism. Keep the coordinator's live checklist at plan-level outcomes; the brief owns the assigned task list and each worker tracks any further internal steps. Do not create a second detailed coordinator checklist. A tool reporting completion means work was returned, not accepted.
+- Track assignments, plan/task and agent IDs, owners, prerequisites, and acceptance under the [progress tracking contract](../implement/SKILL.md#progress-tracking-contract). Mark dispatch in progress before launching. On return, promptly check delivery against the brief and record supported completion in both lists; do not park it awaiting independent review. Update genuine blockers/rejections explicitly. Keep worker detail in briefs and worker-local tracking.
 - Dispatch independent, ready assignments concurrently when supported. Bound concurrency by actual runtime limits, integration/review capacity, and shared resource constraints; do not assume unlimited workers or that a tool call runs in the background.
 - Once work is delegated, do not duplicate that scope yourself. Continue with distinct ready work, integration preparation, or another nonconflicting task. Keep dependent assignments blocked until their actual prerequisite output is available.
 - Use the runtime's normal completion notifications or task continuation mechanism. Preserve task IDs for focused follow-ups; avoid repeated polling or restarting the same assignment without accounting for its existing work.
@@ -51,16 +51,18 @@ Use the [delegation brief and return format](references/delegation-brief.md) in 
 
 ## 5. Verify and Accept Returned Work
 
-Use [verify](../verify/SKILL.md) for evidence standards and the applicable project checks. The coordinator performs acceptance even if another agent reviews the result.
+This is coordinator receipt and integration of a self-checked delivery, not a separate external verification gate. Use the agreed task-owned acceptance; independent [verify](../verify/SKILL.md) audits can follow plan completion.
 
 1. Reconcile every original ID/task, in order, against the required return table. Flag omissions, substitutions, unsupported DONE claims, and scope additions. Account for all acceptance criteria and limitations; confirm the reported checks cover the delivered worktree/state.
 2. Inspect the actual diff, new/untracked files, callers, and outputs for ownership, preserved user work, compatibility, shared contracts, and scope. A summary is not the delivery.
 3. Check that assertions exercise the required boundary with independent expectations and relevant failure cases. Implementation-mirroring tests, mocked-away boundaries, and weaker substitutes do not establish acceptance.
-4. Obtain proportionate independent evidence: exercise code or concrete outputs, open authoritative sources for decisive research claims, and confirm review defects/impact. Reuse current worker checks with known commands, environment, scope, and results; run missing or invalidated checks rather than rerunning everything.
+4. Reuse sufficient worker evidence with known commands, environment, scope, and results. Run missing or invalidated task-owned checks, including integration checks affected by coordinator edits. Do not demand another reviewer or independently repeat passing checks as a ritual.
 5. Return defects with the failing criterion, evidence, and a bounded correction, or take over after confirming ownership transfer. Keep failed/blocked criteria open. Optional reviewers need scoped instructions and delegation authorization; agreement alone is not evidence.
 6. Integrate into the selected target and check cross-task contracts and combined behavior. Record PASS, FAIL, or UNVERIFIED at the audited scope; accept completion only with required evidence.
 
 During an audit-only workflow, report findings and integration gaps without repairing source or integrating changes. Return those actions to the authorized implementation workflow.
+
+Once the agreed outcome and its checks pass, record completion without waiting for broader audits or external validation. Those post-plan findings can inform a new bounded plan; they are not grounds for routine PARTIAL delivery.
 
 ## 6. Close or Hand Off
 

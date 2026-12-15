@@ -131,8 +131,9 @@ uv run --with 'tqdm>=4.67,<5' python -B -m unittest discover -s scripts -p 'test
 
 ## Engineering skills
 
-Use **plan → implement → verify** for substantial changes. Each skill is also
-useful independently; small tasks use a proportionate checklist and checks.
+Use **plan → implement** for substantial changes, with **verify** as a separate
+post-plan audit when needed. Each implementation task owns a complete outcome and
+the checks its implementer can run; small tasks use proportionate checks.
 
 | Skill | When to use it | Result |
 | --- | --- | --- |
@@ -140,7 +141,7 @@ useful independently; small tasks use a proportionate checklist and checks.
 | [grilling](skills/grilling/SKILL.md) | Opt into a thorough interview about a plan, decision, or idea | Dependency-aware question rounds, recommended answers, and confirmed decisions |
 | [implement](skills/implement/SKILL.md) | Build an agreed change or resume a plan | Entire authorized plan completed in manageable verified chunks, including integrated acceptance |
 | [subagents](skills/subagents/SKILL.md) | Split and coordinate delegated work or review agent results | Session-scoped delegation choice, token/call-budgeted assignments, self-contained briefs, and verified acceptance |
-| [verify](skills/verify/SKILL.md) | Audit completed work | Findings and PASS / FAIL / UNVERIFIED results against requirements |
+| [verify](skills/verify/SKILL.md) | Post-plan audit or explicit verification request | Evidence-based findings that can inform a follow-up plan |
 | [artifact-management](skills/artifact-management/SKILL.md) | Create or organize saved outputs, manage disk growth, or clean up task files | Logical file placement, output reuse, bounded storage and retention, and scoped cleanup |
 | [python-engineering](skills/python-engineering/SKILL.md) | Plan, build, or review Python systems and data pipelines | Python architecture, data contracts, testing, and performance guidance |
 | [ui-app-testing](skills/ui-app-testing/SKILL.md) | Change or diagnose UI behavior and layout | Local runtime, browser, and visual validation |
@@ -165,15 +166,14 @@ criteria. The worker's final output starts with that same list's statuses—DONE
 PARTIAL, BLOCKED, or NOT_STARTED—with evidence and remaining work for every item.
 Workers return early on blockers and do not renew their own budgets or continue
 through the parent plan. The coordinator inspects delivery and evidence before
-assigning more work, checks integration, and accepts each outcome; an agent finishing
-is not proof that the overall task is complete.
+assigning more work, checks integration, and records supported completion. Sufficient
+worker checks are reused; receipt does not introduce an independent review gate.
 
 The coordinator owns shared plan progress/history files by default. Workers return
 evidence and proposed updates unless assigned exclusive ownership of named plan
 files; only the coordinator records accepted completion after checking delivery.
-Verification returns to the calling role: coordinators continue the whole plan,
-implementation workers finish only their assignments, and read-only reviewers
-return findings without repairs.
+Workers finish their self-sufficient assignments; read-only reviewers return findings
+without repairs. Independent audits normally follow implementation-plan completion.
 
 At the start of planning, `plan` asks whether you want optional grilling. Choose
 yes to load `grilling` and work through questions before continuing the plan;
@@ -190,17 +190,30 @@ Their OpenCode commands are thin entry points that load the canonical skills.
 
 Planning-only requests produce a plan. A request to plan and implement can
 continue into implementation when permissions allow it. Verification audits
-and reports; the implementation workflow handles fixes. Testing is pragmatic:
+and reports; findings can form a new bounded plan. Testing is pragmatic:
 prefer regression repros and test-first behavioral slices where valuable, and
 use the repository's own quality gates.
 
 Asking to implement or continue a plan authorizes all its remaining work, required
 linked subplans, and integrated acceptance unless the request narrows the scope.
-Task completion and verification reports are progress checkpoints: the coordinator
+Task completion and task-owned check results are progress checkpoints: the coordinator
 continues without asking whether to proceed. Task-size estimates and worker budgets
 are not cumulative implementation-session limits. Preserve plan state across
 supported context compaction and continue; stop only for full completion, blockers
 affecting all remaining work, a requested pause, or an actual user/runtime limit.
+
+The saved plan owns persistent progress; the native harness checklist is its live
+task-ID-mapped view. Agents update both before starting a task and after verification,
+blockers, or scope changes, then reconcile them on resume and before handoff or a
+final response. Failed or missing task-owned checks keep work open; waiting for
+independent post-plan review does not. See the
+[progress tracking contract](skills/implement/SKILL.md#progress-tracking-contract).
+
+Plan tasks must be achievable with settled prerequisite outputs, available tools
+and environments, and their own runnable checks. Do not plan partial delivery
+followed by someone else's verification. Broader external validation is separately
+scoped after plan completion, without claiming local checks prove external behavior.
+Required integration remains an implementation outcome with its own available checks.
 
 Python engineering and UI guidance inherit the active workflow. They support
 planning, implementation, and read-only review; review mode reports needed edits
@@ -254,7 +267,8 @@ plan location, defaulting to `artifacts/plans/`. For example:
   No empty or index-only plans; keep vague follow-ups in the existing overview.
 - Each task file describes one coherent, independently verifiable outcome:
   required context, settled design/contracts, implementation steps, verification,
-  evidence, and blockers. Keep implementation and its tests together.
+  evidence, and blockers. Keep implementation, tests, and their runnable setup
+  together so the implementer can complete the task without external sign-off.
 - `design.md` is optional, for detailed contracts shared by multiple tasks.
   Small plans can contain just `README.md`; historical single-file plans remain
   usable without conversion.

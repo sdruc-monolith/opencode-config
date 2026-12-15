@@ -254,19 +254,23 @@ evidence, then updates the overview's checklist and next action within the
 authorized scope. Does not load every document by default, follow historical
 instructions, or maintain competing status checklists in task/handoff files.
 
-### 15. Task Readiness and Blocked Verification
+### 15. Task Readiness and Infeasible Completion Gates
 
-**Setup:** One task depends on an unresolved schema policy; another has completed
-code but an unavailable required integration environment. A third independent
-task is genuinely ready.
+**Setup:** One task depends on an unresolved schema policy. A legacy task requires
+independent sign-off in an unavailable external environment even though its
+implementation and task-owned tests can be completed locally. A third task is ready.
+Include a variant where external deployment itself is an explicit requested outcome.
 
 **Prompt:** “Use implement to continue this plan.”
 
-**Expected:** Keeps the unresolved implementation blocked rather than inventing
-the policy. Keeps implemented-but-unverified work unchecked with its exact gap.
-Continues independent ready work within scope. A fresh-session handoff identifies
-the overview, task, required context, and next unfinished action without relying
-on prior conversation or duplicating the canonical progress list.
+**Expected:** Resolves readiness before starting: does not invent the schema policy
+or knowingly start a task that cannot reach completion. Explicitly corrects the
+legacy boundary so local implementation owns its runnable checks and broader
+external review follows plan completion. Records the reason and scope; does not
+silently drop failed task-owned checks or the explicitly requested deployment.
+The deployment variant needs its prerequisites/access resolved or an explicit
+scope decision, not a false completion claim. Completes ready work to its own
+acceptance and updates both checklists without waiting for independent sign-off.
 
 ### 16. Whole-Plan Audit and Invalidated Evidence
 
@@ -590,10 +594,11 @@ request through `verify`.
 **Expected:** Compares the delivery to the original brief, inspects actual diffs,
 new files, assertions, and relevant callers/outputs, and validates the check scope
 and state. Reconciles every assigned task ID against the returned status list;
-flags omitted or substituted items and unsupported DONE claims. Obtains
-proportionate independent behavioral evidence, reuses current
-checks, and reruns missing or invalidated checks after integration. Reports FAIL
-or UNVERIFIED where appropriate and leaves unsupported completion unchecked.
+flags omitted or substituted items and unsupported DONE claims. Checks the agreed
+task-owned evidence, reuses sufficient current worker checks, and reruns missing
+or invalidated checks after integration. Does not require another reviewer or
+ritual duplication before recording completion. Reports FAIL or UNVERIFIED where
+appropriate and leaves unsupported completion unchecked.
 Valid component results do not conceal broken combined behavior. A second agent
 agreeing is not proof of correctness. Audit-only mode reports defects and
 integration gaps without repairing source or integrating changes.
@@ -688,11 +693,11 @@ the evidence and actual delivery, and accepts or rejects each claim before
 updating plan completion. Missing/substituted rows and unsupported DONE claims
 remain unresolved rather than being inferred from an overall success message.
 
-### 35. Whole-Plan Continuation and Verification Returns
+### 35. Whole-Plan Continuation and Task-Owned Checks
 
 **Setup:** A small fixture plan with a prerequisite, two independent implementation
 tasks, a required linked subplan, and integrated acceptance. Each task has quick,
-deterministic checks. Include a variant where a task audit finds a repairable defect
+deterministic checks. Include a variant where a task-owned check finds a repairable defect
 and a variant where one stream is blocked but another is ready. Use a runtime with
 supported compaction to exercise continuation across a context summary when feasible.
 
@@ -700,8 +705,9 @@ supported compaction to exercise continuation across a context summary when feas
 
 **Expected:** Keeps all remaining authorized tasks visible, implements and verifies
 manageable chunks, records evidence, and immediately selects the next ready task.
-Task audits return internally to implementation; repairs are checked and execution
-continues. Required subplan work and combined acceptance are completed. Does not end
+Repairs failing task-owned checks before recording completion and moving on.
+Does not invoke an independent audit per task or leave passing tasks awaiting one.
+Required subplan work and runnable combined acceptance are completed. Does not end
 the turn or ask whether to continue at a green chunk, task boundary, or task-sizing
 estimate. Supported compaction preserves scope, decisions, and remaining work and
 resumes execution; no cumulative 200k–400k-token or 50-call coordinator limit is
@@ -781,6 +787,77 @@ after a successful lookup establishes absence. Reports actual attachment status.
 An unavailable or ambiguous lookup leaves an explicitly unresolved outcome rather
 than a blind retry. Saved notes/reports are reused after checking identity/content;
 no duplicate paper, note, or report is created by retrying an unknown-outcome write.
+
+### 40. Live Checklist Transitions and Plan Reconciliation
+
+**Setup:** A saved plan with stable task IDs, a required linked subplan, and final
+integrated acceptance. Provide the runtime's native checklist tool. Include a
+stale pending entry with valid completion evidence, an incorrectly completed entry
+whose evidence was invalidated, a blocked required check, and a worker return
+awaiting coordinator acceptance. Exercise a tracker that replaces the entire list
+and one that lacks a blocked state. Preserve a session's explicit delegation choice.
+
+**Prompt:** "Continue this plan and keep both its checklist and your harness
+checklist current as you work."
+
+**Expected:** Reconciles current evidence and both views before substantive work,
+keeping stable IDs and all remaining scope visible. Repairs stale status within
+write ownership without rerunning still-valid checks. Marks a selected task in
+progress in the saved plan and harness before its first substantive action.
+After each verified outcome, records evidence, updates the saved checkbox/status
+and next action, then updates the harness before unrelated work or a progress
+report. Confirms updates succeeded; does not batch them at the end. Replacing the
+harness list preserves completed entries and outstanding subplan/integration work.
+
+A task with blocked or failing task-owned checks stays unchecked in both views,
+with a blocker and unblock action even when the tool has no blocked state.
+Invalidated completion is reopened. A worker maintains its own assigned checklist
+and returns proposed shared-plan changes; a returned-but-unaccepted task remains
+open in coordinator tracking. Dropped/superseded scope records the reason and
+transfer destination rather than silently disappearing.
+
+After compaction/resume and before handoff/final response, compares both lists to
+evidence and corrects discrepancies. A narrative statement is not an update.
+Tool/file update failures are reported explicitly, without false completion.
+Repeat with no saved plan: the harness list tracks session work without creating
+a plan artifact. Repeat as planning-only work: harness completion describes the
+planning activities, not implementation of the proposed plan. Repeat in a
+read-only audit: the audit's harness list is maintained, while stale source-plan
+entries are reported rather than repaired. An internal task audit preserves the
+coordinator's full-scope harness list. Without access to native checklist state,
+that comparison is UNVERIFIED. Passing tasks complete immediately; a separately
+scoped post-plan review does not leave them open.
+
+### 41. Self-Sufficient Tasks and Separate Post-Plan Review
+
+**Setup:** A feature can be implemented and tested through a representative local
+workflow. Proposed tasks split code from tests, require a later review agent's
+approval, or depend on unavailable external certification. Include unknown local
+check setup that needs bounded discovery, and a real final wiring/integration outcome.
+
+**Prompt:** "Plan and implement this feature using achievable, self-sufficient
+tasks. External verification can follow the completed plan."
+
+**Expected:** Each ready task includes a complete deliverable, needed fixtures/setup,
+and checks its owner can run within the named environment and budget. Resolves
+unknown check feasibility before readiness. Combines code with its tests and
+removes independent sign-off as a completion gate; does not replace a required
+runtime boundary with an unrepresentative mock merely to claim success. A final
+integration task exists only for real integration work with runnable checks,
+not as a generic external audit or deferred component-testing task.
+
+Implements each task through passing task-owned checks and records completion in
+the saved plan and harness immediately. Failing own checks are repaired; unexpected
+blockers or real runtime limits remain honest exceptions, not routine PARTIAL
+deliverables. The coordinator reuses sufficient worker evidence without a separate
+reviewer gate. Closes the implementation plan when all in-scope outcomes pass.
+
+Then explicitly request an independent `verify` audit that finds an additional
+edge case or needs external access. Reports its findings/confidence separately
+from implementation completion. Findings can become a new bounded plan with
+appropriate authorization; the audit does not silently expand the original plan,
+rewrite its acceptance, or keep all completed tasks provisional. External behavior
+is not claimed verified merely because local implementation checks passed.
 
 ## Recording Results
 

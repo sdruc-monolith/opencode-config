@@ -40,13 +40,15 @@ Replace each title with a relative Markdown link to its task file; for a README-
 - [ ] **T01: Shared contract and fixtures** — ready; workstream: foundation; depends on none.
 - [ ] **T02: Transformation** — pending; workstream: transformation; depends on T01 for the input/output contract and fixtures.
 - [ ] **T03: Output writer** — pending; workstream: storage; depends on T01 for the output contract and fixtures.
-- [ ] **T04: Integrated verification** — pending; workstream: integration; depends on T02 and T03 for the verified transformation and writer.
+- [ ] **T04: Connect transformation to output** — pending; workstream: integration; depends on T02 and T03 for the checked transformation and writer; owns the runnable end-to-end flow and its checks.
 
 Keep IDs stable and dependencies explicit; numbering is not execution order. Use pending, ready (prerequisites and decisions settled), blocked with a reason, or in progress.
 
-Here T02 and T03 are parallel-ready after T01. Describe each workstream's ownership, inputs, outputs, and integration point. Resolve shared-edit/interface conflicts first; do not invent parallelism for sequential work. This checklist owns all task status and dependency edges.
+Here T02 and T03 are parallel-ready after T01. Describe each workstream's ownership, inputs, outputs, and integration point. Resolve shared-edit/interface conflicts first; do not invent parallelism for sequential work. This checklist owns persistent task status and dependency edges.
 
-Only checked entries are completed. Attach concise verification evidence or a report link when checking an entry. Code implemented with required verification outstanding stays unchecked with the gap stated. Task documents may contain acceptance criteria and results, but do not maintain a competing progress checklist or status field.
+Maintain this checklist and its task-ID-mapped harness view at each work transition under the [progress tracking contract](../../implement/SKILL.md#progress-tracking-contract), not just at handoff.
+
+Check an entry when its implementation and task-owned checks pass, attaching evidence. Missing required checks keep it open; awaiting post-plan review does not. Do not plan partial deliverables or a generic final sign-off task. Task documents contain acceptance/results, not a competing progress checklist.
 
 Add checklist-linked history for consequential events using [the history template](history-template.md); keep corrected instructions in their owning task/design.
 
@@ -54,7 +56,11 @@ Add checklist-linked history for consequential events using [the history templat
 
 - A1: An observable outcome with concrete inputs and expected behavior.
 - A2: A relevant compatibility, failure-path, or integration requirement.
-- Map each criterion to the task that proves it. Include a final integrated check for multi-task work rather than assuming individual task completion proves the combined result.
+- Map each criterion to its owner and runnable checks, including combined behavior where relevant. Every task must be completable by its implementer with available inputs/tools/environment.
+
+## Post-Plan Review (If Needed)
+
+Name independent audits or broader external validation separately from implementation acceptance. They follow plan completion and do not keep tasks partial. State what the plan does and does not establish; findings may form a new bounded plan. Omit this section when no such review is needed.
 
 ## Open Questions and Assumptions
 
@@ -63,6 +69,8 @@ Separate unresolved decisions from reversible assumptions, identify affected tas
 ## Resume Here
 
 Name the next task, why it is unblocked, and the exact starting file or command. If work is interrupted, state the next unfinished action and point to its evidence/handoff. If everything is blocked, identify the next decision or investigation instead.
+
+When the implementation plan is complete, say so; keep optional post-plan review separate rather than inventing a pending implementation task.
 
 ## Small-Plan Adaptation
 

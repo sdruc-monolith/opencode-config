@@ -10,17 +10,37 @@ Complete the entire authorized plan in manageable, verified chunks. Treat the pl
 ## Whole-Plan Execution Contract
 
 - When asked to implement or continue a plan, the authorized scope is all remaining work in that plan, including required linked subplans and integrated acceptance, unless the user explicitly narrows it. Selecting a task controls what to work on next; it does not narrow the requested outcome.
-- Implement, verify, record evidence, and select the next ready task until the authorized scope is complete. A verified chunk, completed task, worker return, or progress report is a checkpoint within this loop. Send progress updates without ending the turn or asking whether to continue.
+- Implement each task through its own checks, record completion, and select the next ready task until the authorized scope is complete. Task completion, worker returns, and progress reports are checkpoints; do not ask whether to continue.
 - [Task sizing](../plan/SKILL.md#3-slice-the-work) and [worker budgets](../subagents/SKILL.md#2-split-work-by-verifiable-outcome) bound tasks and assignments, not the implementation session. There is no skill-imposed coordinator token, tool-call, or elapsed-time budget.
 - Preserve the goal, remaining task graph, decisions, and evidence across supported context compaction, then continue execution. Compact context is how the coordinator continues across tasks; it does not excuse oversized individual tasks or reset worker budgets.
 - Stop only when the authorized scope is complete, every remaining task is genuinely blocked, the user requests a pause, or an explicit user/runtime limit prevents further execution. For a forced interruption, identify the actual limit and record a precise handoff; do not infer a limit merely from effort spent, task size, or reaching a clean checkpoint.
-- Before a final response, reconcile the full authorized scope against the canonical checklist and whole-plan acceptance. If ready work remains and no valid stopping condition applies, continue working instead of returning a completion summary or next-step proposal.
+- Before a final response, reconcile the full authorized scope, whole-plan acceptance, and both checklists under the progress contract below. If ready work remains and no valid stopping condition applies, continue working.
 
 ## Session Delegation Choice
 
 - Before multi-subtask implementation, load [subagents](../subagents/SKILL.md) and follow its session choice, budgets, ownership, and acceptance rules. Reuse an explicit choice; otherwise ask once and wait. Work directly when delegation is declined.
 - A worker follows this workflow only within its assigned task list, budget, and write ownership. Honor the supplied choice without re-asking, and return at completion, blockage, or the assignment limit using the [required final return](../subagents/references/delegation-brief.md#required-final-return).
 - The coordinator owns integration, continued execution, shared plan updates, and accepted completion. Workers propose updates to shared overview/history/design files unless granted exclusive write ownership; even then, only the coordinator accepts completion. This boundary applies to every recording instruction below and in linked templates.
+
+## Task Completion Boundary
+
+- Follow the [self-sufficient task rules](../plan/SKILL.md#3-slice-the-work): finish the whole task, including its tests, runnable acceptance checks, and evidence. Task completion is an outcome the implementer can reach, not a request for another actor to finish verification.
+- Once task-owned checks pass, mark the task complete in both checklists and continue. Do not leave it partial or "awaiting verification" for an independent reviewer, separate `verify` run, separately scoped external validation, or future certification. Coordinator receipt checks the delivered outcome and its evidence; it does not introduce a new sign-off gate.
+- Independent review and broader external validation are post-plan activities. After plan completion, report the implemented scope and separate review scope accurately. Review findings can form a new bounded plan; they do not make every completed task perpetually provisional. Do not claim external validation was performed when it was not.
+- If a task's own checks fail, fix them before moving on. Unexpected missing prerequisites or real runtime/user limits can interrupt work, but PARTIAL/BLOCKED is an exception to resolve, not a planned deliverable. Continue other ready work when truly blocked. Do not silently weaken existing acceptance or move failed task-owned checks into post-plan review; correct an infeasible plan explicitly and preserve unmet requested outcomes.
+
+## Progress Tracking Contract
+
+Checklist maintenance is part of execution, not end-of-turn reporting. Apply these rules to multi-step work, including work without a saved plan:
+
+- **Initialize or resume:** Before substantive work, use the available native checklist tool (for example, `todowrite` or `update_plan`). For saved plans, map entries to stable plan/task IDs and retain all remaining authorized outcomes, required subplans, and integrated acceptance. Reconcile existing state with current evidence rather than resetting it. Without a checklist tool, keep a concise conversational list; do not claim tool state was updated.
+- **Keep one durable authority:** The plan's `README.md` owns persistent task status and dependencies; the harness checklist is its live session view, not a competing plan. Without a saved plan, the harness list owns session progress. Preserve task IDs and completed/pending outcomes when a tool replaces the entire list; do not replace the full scope with only the current task.
+- **Before starting a task:** Mark its plan entry and mapped harness entry in progress before doing its work. Respect each tool's supported states and active-item limits. Parallel plan work can have several owners while the coordinator tracks one active coordination/integration item if its harness permits only one.
+- **At every transition:** After verification, a blocker, scope change, or invalidated evidence, update status before unrelated work or a progress report. Record evidence first, then update the plan's checkbox/status and next action, then the harness view. Do not defer updates to the final response or batch several finished tasks into a retrospective update. Read back file edits or inspect the tool result to confirm the update succeeded.
+- **Represent completion honestly:** Complete a task as soon as its own acceptance and checks pass; pending post-plan review is not a blocker. Missing/failed task-owned checks stay unchecked with the gap and unblock action. Use a supported non-completed harness state for genuine blockers. Reopen active-plan entries when their own evidence is invalidated. Cancel/remove scope only when explicitly dropped or superseded, recording the reason and transfer destination.
+- **Reconcile at boundaries:** After resume/compaction and before handoff or a final response, compare evidence, the saved checklist, and the latest harness state (read it when supported). Correct stale or contradictory entries within write ownership, including missed supported completions; do not rerun still-valid checks just to update status. Report an unavailable or failed update explicitly, leaving unsupported completion open. A final narrative does not substitute for either update.
+
+During delegation, the coordinator's harness list stays at plan-level outcomes; assignment details belong in briefs and worker-local tracking. Workers update only their assigned scope and permitted files, then return evidence for coordinator acceptance. Read-only audits report saved-plan corrections rather than making them.
 
 ## 1. Reconcile the Starting Point
 
@@ -32,11 +52,11 @@ Complete the entire authorized plan in manageable, verified chunks. Treat the pl
 - An empty task list is incomplete planning: fill it from the authorized scope or report the missing context; never treat it as completion.
 - Follow real prerequisite edges and select ready workstreams independently of task numbering. When parallel execution is authorized, use streams with settled interfaces and nonconflicting ownership; sequence shared edits explicitly. A blocked stream must not unnecessarily block another independent stream. Without delegation authorization, work through ready tasks directly while preserving their independence in the plan.
 - Check the task against [task sizing](../plan/SKILL.md#3-slice-the-work) and any worker budget. Split oversized work before starting under the [bounded-plan rules](../plan/SKILL.md#keep-plans-bounded-and-prefer-subplans): 1–9 concrete tasks per plan, with linked lettered subplans for overflow, substantial follow-up, or material replanning. Preserve IDs/evidence and update ownership/dependencies.
+- Confirm the implementer can finish the task and run its checks in the available environment. Resolve infeasible acceptance before starting rather than knowingly producing a partial task. For older plans, distinguish task-owned checks from independent review gates explicitly; do not simply delete inconvenient checks.
 - Recheck paths, interfaces, dependencies, and commands from older plans. Correct stale mechanical details; surface material changes to scope or public behavior.
 - Before adding functionality, inspect existing modules, callers, and dependencies for a suitable implementation to reuse or generalize. Identify the owning domain/capability and any duplicated rules the change should consolidate.
 - For a substantial change without an actionable plan, load `plan` to establish one. Retain the user's implementation authorization; planning is not an automatic approval gate. A small, clear task needs only a short checklist.
-- Use available progress tools for multi-step work. Keep all remaining plan-level outcomes visible, including required subplans and integrated acceptance, linked to their canonical entries. Expand only the active task; in a flat tracker use labels such as `Task 2` and `Task 2.1`. Update status as work proceeds; finishing active steps must not hide remaining plan work.
-- During delegation, keep the coordinator's live checklist at plan level. Worker task lists belong in briefs and worker internal steps stay with the worker; do not duplicate them in the coordinator tracker.
+- Initialize or reconcile tracking under the progress contract above. During direct work, expand only the active task if useful; use labels such as `T02` and `T02.1` in a flat tracker without hiding remaining outcomes.
 - Load `python-engineering` for Python work and its relevant references for pipeline, testing, or performance decisions. Use `ui-app-testing` when the change affects a UI workflow.
 - When creating saved reports, datasets, downloads, captures, or other generated outputs, load `artifact-management` or read [its instructions](../artifact-management/SKILL.md). Reuse authoritative paths, check capacity before storage-heavy operations, bound retained attempts, and clean up task-owned intermediates as part of each slice.
 
@@ -67,11 +87,11 @@ Apply these organization and reuse requirements in every language:
 - Migrate the relevant existing callers to the shared implementation and remove superseded duplicate logic. An extraction is incomplete while those callers retain independent copies of the same behavior. Preserve genuinely different policies and unrelated user work.
 - For module moves, update imports/exports, entry points, build/package configuration, and tests together. Preserve public compatibility where required and verify each affected caller's contract.
 
-1. Mark the slice in progress and make the smallest coherent change that satisfies its outcome, including necessary extraction and reorganization. Measure scope by behavior and responsibility, not by the number of files edited.
+1. Mark the slice in progress in both checklists, then make the smallest coherent change that satisfies its outcome, including necessary extraction and reorganization. Measure scope by behavior and responsibility, not by the number of files edited.
 2. Preserve relevant APIs, schemas, error behavior, resource ownership, and repository tooling. Keep dependency changes justified and lockfiles consistent.
 3. Run focused tests/checks after a meaningful edit. Actively reduce duplication and improve module cohesion in the affected code, keeping the feedback loop green. Check shared behavior through the relevant callers as well as its own boundary.
 4. Resolve failures caused by the change. Record unrelated baseline failures or environment blockers separately.
-5. Record verification evidence in the task or linked report, then update the canonical checklist and next action in the plan's `README.md`. Check a task as completed only when its required acceptance is supported; implemented-but-unverified work stays unchecked with its blocker stated. Keep task status/dependency edges in the overview, not duplicated in task files. For legacy plans, update their existing progress section; if editing is unavailable, report the proposed update in the conversation.
+5. Record verification evidence in the task or linked report, then update both checklists under the progress contract before selecting another task. Completion requires all task acceptance, including required checks. For legacy plans, use their existing progress section.
 6. Record material decisions in the owning task/design, update dependencies, and reopen entries with invalidated evidence. Continue to the next ready slice under the whole-plan execution contract.
 
 If a task outgrows its sizing guideline, verify and record the current chunk, split the remainder under the bounded-plan rules, and continue. Keep incomplete work unchecked; exceeding a task estimate alone does not require a session handoff.
@@ -86,10 +106,10 @@ Keep execution local to the current authorized workflow. Commit, push, create PR
 
 - Confirm that every new or changed implementation file is in the selected worktree and visible in its diff or untracked-file list. Check ignore rules for any expected new file that is missing; code left in an ignored artifacts directory or another checkout does not count as delivered.
 - Check changed code and tests for development-plan references in names, comments, docstrings, and runtime messages; replace them with descriptions of the actual behavior.
-- Load `verify` for each completed task with its acceptance criteria, diff scope, and existing checks. Act on findings within scope, update evidence, and resume the execution loop.
-- For a whole-plan implementation, complete its integrated acceptance task/checks after component tasks. Checked component entries alone do not establish completion of the combined behavior.
+- Run the plan's task-owned checks, including the runnable combined workflow where specified. Do not require a separate `verify` audit for each task or use it as a completion gate.
+- Close the implementation plan when its tasks and in-scope combined behavior are complete with evidence. Independent `verify` review or external validation follows plan completion when requested; findings feed a follow-up plan rather than leaving tasks open awaiting review.
 - Address concrete findings within the requested scope, then rerun checks affected by those changes. Reuse still-valid evidence instead of repeatedly running an unchanged suite.
-- A blocked check remains unverified even when other checks pass. Continue the strongest feasible verification and identify the smallest action that would unblock it.
+- A failed or unavailable task-owned check still prevents that task's completion. Follow the completion boundary above; distinguish this from post-plan validation that was never part of task acceptance.
 
 **Done when:** each acceptance criterion has a PASS, FAIL, or UNVERIFIED result, and any remaining failure or unfinished work is explicit. Report full completion only when required behavior is implemented and supported by the required evidence.
 

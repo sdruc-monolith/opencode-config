@@ -1,4 +1,4 @@
 interface:
   display_name: "Implement"
   short_description: "Complete entire plans in manageable verified chunks"
-  default_prompt: "Use $implement to complete this entire authorized plan, reconcile it with the current code, and work through manageable verified chunks until all required tasks, linked subplans, and integrated acceptance are complete."
+  default_prompt: "Use $implement to complete this entire authorized plan through self-sufficient tasks and their own runnable checks, keeping both checklists current. Complete all required tasks, linked subplans, and integration without waiting for independent post-plan review."

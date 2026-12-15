@@ -1,12 +1,12 @@
 # Task File Template
 
-Write one `NN_<task-name>.md` per coherent, independently verifiable outcome. Use a heading such as `T02: Implement the bounded selector`. The plan's `README.md` owns status and dependency edges; this file owns the instructions and acceptance for the task.
+Write one `NN_<task-name>.md` per complete, self-sufficient outcome under [Slice the Work](../SKILL.md#3-slice-the-work). Use a heading such as `T02: Implement the bounded selector`. The plan's `README.md` owns status and dependencies; this file owns instructions and acceptance.
 
 Follow the skill's [plain-language guidance](../SKILL.md#write-clear-technically-precise-plans): use direct, concrete instructions and explain unfamiliar terms while keeping identifiers, contracts, conditions, and expected results precise.
 
 ## Outcome
 
-What observable capability exists when this task is complete, and which whole-plan acceptance criteria it supports. Include the implementation and its tests in the same task.
+What observable capability exists when complete, and which whole-plan criteria it supports. Include implementation, tests, check setup, and evidence in the same task; do not end at a handoff for someone else to verify.
 
 ## Required Context
 
@@ -23,7 +23,7 @@ What observable capability exists when this task is complete, and which whole-pl
 
 ## Preconditions
 
-Describe the concrete results expected from prerequisite tasks, required environment/tooling, and settled decisions. The overview remains authoritative for dependency IDs and status. If a prerequisite is missing or conflicts with current code, report the exact mismatch and affected work rather than inventing a replacement contract.
+Describe prerequisite outputs, settled decisions, and the available environment/tools needed for both implementation and checks. Establish this completion path before readiness; use bounded discovery for unknown feasibility. If a prerequisite is missing, report the mismatch rather than starting knowingly partial work. The overview owns dependency IDs/status.
 
 ## Design and Contracts
 
@@ -36,12 +36,12 @@ Describe the concrete results expected from prerequisite tasks, required environ
 
 A short ordered sequence of coherent actions. Include relevant module moves/extractions, implementation, caller migration, tests, and documentation together. Each step explains what to change and why; avoid one task per method or edit.
 
-## Verification and Acceptance
+## Task-Owned Checks and Acceptance
 
 - Observable assertions, fixtures/inputs, and expected results for this outcome, including relevant failure paths and compatibility behavior.
-- Exact commands and their working directories, using the project's toolchain. If a command cannot yet be determined, identify the discovery step and whether it blocks readiness.
+- Exact implementer-run commands, working directories, fixtures, and environment setup. Unknown check feasibility blocks readiness until discovery resolves it.
 - How to distinguish success from setup failure or an unrelated baseline failure. For bug fixes, describe the check that should fail before the fix and pass after it.
-- For an integration-verification task, cover the combined workflow and cross-task contracts. Individual task results do not replace this check.
+- For a real integration outcome, include its runnable combined-workflow checks. Do not defer this task's checks to a later audit or require independent sign-off. Link any separately scoped post-plan review from the overview.
 
 ## Completion Evidence
 
@@ -49,7 +49,7 @@ Record the checks actually performed, their outcomes, and the revision/worktree 
 
 Record consequential events using [the history template](history-template.md), correcting current instructions first and linking affected checklist items.
 
-Only after this evidence supports the task's acceptance should the implementer check the corresponding entry in `README.md` and update its next task. A blocked required check leaves the task unchecked, even if the code is implemented. Keep progress status in the overview, not in a second checklist here.
+Before starting, mark this task in progress in the overview and harness. Once task-owned acceptance passes, record completion and the next action in both before moving on; do not wait for post-plan review. Genuine blockers or invalidated task evidence follow the [progress contract](../../implement/SKILL.md#progress-tracking-contract). Keep persistent status in the overview, not here.
 
 For delegated work, honor the brief's write ownership and [shared-plan rules](../../subagents/SKILL.md#2-split-work-by-verifiable-outcome); the coordinator accepts completion.
 

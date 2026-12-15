@@ -1,4 +1,4 @@
 interface:
   display_name: "Verify"
   short_description: "Audit completed work against current evidence"
-  default_prompt: "Use $verify to audit this work against its requirements and report PASS, FAIL, or UNVERIFIED with evidence."
+  default_prompt: "Use $verify for a post-plan audit against requirements and evidence. Report PASS, FAIL, or UNVERIFIED and findings for a follow-up plan, distinguishing completed implementation from broader validation."

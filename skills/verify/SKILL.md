@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Verify engineering work against requirements and current evidence. Use for completion audits, explicit verification requests, or after meaningful implementation to check behavior, regressions, and required project checks.
+description: Audit completed engineering work against requirements and evidence. Use for post-plan review or explicit verification requests; report findings that can inform a follow-up plan.
 ---
 
 # Verify
@@ -8,6 +8,12 @@ description: Verify engineering work against requirements and current evidence. 
 Support completion claims with current evidence. Check both whether the implementation delivers the requested behavior and whether the change introduces concrete engineering problems.
 
 This skill audits and reports. It may run permitted checks that generate build/test artifacts, but does not manually edit source, repair failures, or accept new test baselines. An implementation workflow can act on findings and invoke verification again.
+
+Implementation tasks own their runnable checks and complete when those pass.
+This independent audit normally follows plan completion; it is not a mandatory
+per-task gate. Broader review or external-validation findings can form a new bounded
+plan. Keep implementation completion distinct from the audit's validation scope;
+do not leave completed tasks partial merely because this review has not happened.
 
 ## 1. Establish Scope
 
@@ -36,8 +42,9 @@ This skill audits and reports. It may run permitted checks that generate build/t
 ## 3. Inspect Behavioral Evidence and the Diff
 
 - Match each acceptance criterion to code and the strongest relevant evidence. Compilation and static inspection alone do not establish runtime behavior.
-- Audit plan completion claims against the canonical overview checklist and task evidence. Flag checked entries with missing/stale evidence, unresolved prerequisites, or blocked verification. Check that task links and dependency IDs resolve, dependencies are acyclic, and all required work is indexed. Report inconsistent progress copies or missing shared contracts rather than treating a complete-looking index as proof.
+- Audit completion against the agreed implementation boundary and task-owned evidence. Flag missing/stale required checks, unresolved prerequisites, and false completion; distinguish them from separately scoped external validation. Check task links, dependency IDs/cycles, and indexed work. Awaiting this audit alone does not invalidate a completed plan.
 - Flag active plans with no concrete tasks; empty checklists do not prove completion.
+- Compare the saved checklist and available native harness state with current evidence under the [progress tracking contract](../implement/SKILL.md#progress-tracking-contract). Flag stale pending/in-progress items, unsupported completion, omitted scope, and missing blocker/next-action updates. Keep the current role's harness list current; an internal task audit must not replace the coordinator's full-scope list. Report source-plan corrections without applying them in read-only mode. If harness state is inaccessible, label that comparison UNVERIFIED.
 - Read the history entries linked beside the audited tasks. Check that links resolve to unique stable headings, shared events are linked from affected checklist items, and relevant corrections are traceable. Verify that revisions reached current task/design instructions and invalidated completion claims were reopened; history must not be the sole definition of current behavior. Report findings without editing the plan or history during the audit.
 - Check public compatibility, error paths, dependency/lockfile changes, resource cleanup, and meaningful regression coverage. Review security-sensitive boundaries when the change touches them.
 - In every language, check that affected source is organized into cohesive domain/capability modules with clear ownership and dependency direction. Identify unrelated files accumulating in flat directories, catch-all utility modules, circular dependencies, and entry points containing reusable business logic. Judge meaningful responsibilities rather than directory depth or arbitrary file-count limits.
@@ -64,4 +71,11 @@ For each acceptance criterion or required check, use:
 
 Include a compact requirement/evidence table for substantial work. For small changes, a concise result list is sufficient. Record baseline failures separately; a known baseline failure is still a failed check, not a pass.
 
-End the audit with verification performed, remaining gaps, and the next action. Do not declare the whole task verified while a required outcome is failed or unverified. When invoked within implementation, return findings to the calling workflow internally. A coordinator handles repairs within scope and continues through all remaining authorized plan tasks and integrated acceptance. A delegated implementation worker handles only findings within its assigned scope and write ownership, then returns at its assignment boundary; this audit does not authorize taking further plan tasks. A delegated read-only reviewer returns findings to the coordinator without repairs. Finishing a task audit is not a reason for the coordinator to end implementation or ask whether to continue. For a standalone verification request, report findings to the user. This workflow requires no delegation or automatic Git/tracker actions.
+End with checks performed, remaining validation gaps, and actionable findings for a
+follow-up plan. Report implementation completion and audit confidence separately;
+do not declare an externally untested outcome verified. Preserve completed-plan
+evidence and link later findings rather than silently rewriting its acceptance.
+An explicitly requested in-progress audit returns findings to the authorized
+workflow; it does not expand scope or authorize edits. Delegated reviewers return
+at their assignment boundary. This skill requires no delegation, commits, or
+tracker changes and does not itself create or implement a follow-up plan.
