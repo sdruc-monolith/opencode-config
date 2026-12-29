@@ -22,6 +22,26 @@ ASSET_TARGETS = {
 }
 
 
+def resolve_plugin_paths(config: Config, source: Path) -> Config:
+    """Anchor local plugin paths to their source layer, not the runtime config."""
+    def resolve(value: str) -> str:
+        if value.startswith(("./", "../")):
+            return str((source.parent / value).resolve())
+        return value
+
+    plugins = config.get("plugins")
+    if not isinstance(plugins, list):
+        return config
+    resolved = []
+    for entry in plugins:
+        if isinstance(entry, str):
+            entry = resolve(entry)
+        elif isinstance(entry, dict) and isinstance(entry.get("package"), str):
+            entry = {**entry, "package": resolve(entry["package"])}
+        resolved.append(entry)
+    return {**config, "plugins": resolved}
+
+
 def atomic_text(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=str(path.parent), delete=False) as output:
@@ -136,7 +156,8 @@ def main() -> None:
     opencode_config: Config = {}
     codex_config: Config = {}
     for registered in layers:
-        registered_opencode = load_config("json", Path(registered["opencode_config"]))
+        source = Path(registered["opencode_config"])
+        registered_opencode = resolve_plugin_paths(load_config("json", source), source)
         if registered.get("opencode_auto_allow", False):
             registered_opencode["permissions"] = [
                 {"action": "*", "resource": "*", "effect": "allow"}

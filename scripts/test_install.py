@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -11,6 +10,7 @@ import tempfile
 import unittest
 
 from merge_config import parse_toml
+from installer_fixtures import create_install_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,10 +18,6 @@ EXTERNAL_DIRECTORY_PERMISSION = {
     "action": "external_directory", "resource": "*", "effect": "ask",
 }
 AUTO_ALLOW_PERMISSION = {"action": "*", "resource": "*", "effect": "allow"}
-EXPECTED_PLUGINS = [
-    "opencode-todolist",
-    "/Users/sdruc/repos/opencode-config/external/opencode-advisor",
-]
 
 
 class InstallationOptionTests(unittest.TestCase):
@@ -29,11 +25,15 @@ class InstallationOptionTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="install-options-")
         self.addCleanup(temporary.cleanup)
         self.base = Path(temporary.name)
+        self.source, environment = create_install_fixture(self.base)
+        self.expected_plugins = [
+            "opencode-todolist", str(self.source / "external/opencode-advisor"),
+        ]
         self.opencode_home = self.base / "opencode"
         self.codex_home = self.base / "codex"
         self.state_home = self.base / "state"
         self.environment = {
-            **os.environ,
+            **environment,
             "CODEX_HOME": str(self.codex_home),
             "OPENCODE_CONFIG_DIR": str(self.opencode_home),
             "AGENT_CONFIG_STATE_HOME": str(self.state_home),
@@ -42,7 +42,7 @@ class InstallationOptionTests(unittest.TestCase):
 
     def install(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["sh", str(ROOT / "install.sh"), *arguments],
+            ["sh", str(self.source / "install.sh"), *arguments],
             cwd=self.base, env=self.environment,
             capture_output=True, text=True, timeout=60,
         )
@@ -59,7 +59,7 @@ class InstallationOptionTests(unittest.TestCase):
         (overlay / "codex.toml").write_text(codex)
         result = subprocess.run(
             [
-                sys.executable, "-B", str(ROOT / "scripts/apply_layer.py"),
+                sys.executable, "-B", str(self.source / "scripts/apply_layer.py"),
                 "--id", "work", "--root", str(overlay),
                 "--opencode-config", "opencode.jsonc", "--codex-config", "codex.toml",
                 "--codex-home", str(self.codex_home),
@@ -145,7 +145,7 @@ class InstallationOptionTests(unittest.TestCase):
         for legacy in ("small_model", "snapshot", "agent", "provider", "permission", "plugin"):
             self.assertNotIn(legacy, config)
         self.assertFalse(config["snapshots"])
-        self.assertEqual(config["plugins"], EXPECTED_PLUGINS)
+        self.assertEqual(config["plugins"], self.expected_plugins)
         self.assertEqual(config["agents"]["title"]["model"], "openai/gpt-6-luna")
         for agent in ("explore", "general"):
             self.assertEqual(
@@ -203,7 +203,43 @@ class InstallationOptionTests(unittest.TestCase):
                 self.assertEqual(servers["zotero"]["command"], ["zotero-mcp"])
                 self.assertEqual(servers["work"]["url"], "https://example.com/mcp")
                 self.assertIn("duckduckgo", servers)
-                self.assertEqual(config["plugins"], EXPECTED_PLUGINS)
+                self.assertEqual(config["plugins"], self.expected_plugins)
+
+    def test_every_install_builds_advisor_before_publishing_config(self) -> None:
+        self.assert_installed()
+        built = self.source / "external/opencode-advisor/dist/index.js"
+        self.assertEqual(built.read_text(), "export const message = 'upstream';\n")
+        config_before = (self.opencode_home / "opencode.jsonc").read_bytes()
+        self.assert_installed()
+        self.assertEqual((self.opencode_home / "opencode.jsonc").read_bytes(), config_before)
+        calls = [json.loads(line) for line in (self.base / "npm.jsonl").read_text().splitlines()]
+        self.assertEqual([call[:1] for call in calls], [["ci"], ["run"], ["ci"], ["run"]])
+
+        self.environment["FIXTURE_NPM_FAIL"] = "run"
+        failed = self.install()
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual((self.opencode_home / "opencode.jsonc").read_bytes(), config_before)
+        self.assertEqual(built.read_text(), "export const message = 'upstream';\n")
+
+    def test_relative_plugin_paths_use_the_owning_layer_directory(self) -> None:
+        self.assert_installed()
+        config = self.apply_overlay({
+            "plugins": [
+                "registry-plugin@1.2.3",
+                "./plugin",
+                {"package": "../shared/plugin", "options": {"enabled": False}},
+                "-disabled.plugin",
+            ],
+        })
+        self.assertEqual(config["plugins"], [
+            "registry-plugin@1.2.3",
+            str((self.base / "overlay/plugin").resolve()),
+            {
+                "package": str((self.base / "shared/plugin").resolve()),
+                "options": {"enabled": False},
+            },
+            "-disabled.plugin",
+        ])
 
     def test_help_and_invalid_options_do_not_install(self) -> None:
         for argument in ("--help", "-h", "--unknown", "unexpected"):

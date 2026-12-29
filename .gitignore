@@ -8,3 +8,4 @@ plans
 __pycache__/
 *.py[cod]
 /external/opencode-advisor/
+/external/.opencode-advisor*

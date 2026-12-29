@@ -1,0 +1,75 @@
+# Advisor source and patches
+
+`source.json` pins the upstream repository and full commit ID. Its `patches`
+array lists Git-compatible `.patch` files relative to this directory, in
+application order.
+
+## Current series
+
+`session-model-inheritance.patch` makes both roles inherit their session's
+provider, model, and variant independently. Each review or consultation resolves
+the current selection; an in-flight review keeps one model for its whole tool
+loop. `watchdogModel` overrides only the watchdog, and `consult.model` overrides
+only consultation. Explicit models without `#variant` use the model default.
+The legacy `model` and `variant` aliases remain watchdog-only.
+
+All requests go through OpenCode's `ctx.experimental.generate.text`, using its
+provider routing and stored authentication. There is no localhost or DeepSeek
+fallback. Advisor-level `provider` credentials are rejected; configure providers
+in OpenCode. Missing selections and unavailable providers report unavailable
+advice rather than choosing another model.
+
+The standalone generation API is text-only, so the patch bridges the existing
+bounded watchdog tools with validated JSON requests. It does not create review
+sessions, alter the main session's model, or reuse its conversation as an agent
+loop. `maxTokens` is a concision hint rather than a provider-enforced cap; use
+OpenCode model/variant limits for hard output budgets. Cancellation is passed
+to the host and stops the plugin's wait, but hosts that ignore it can continue
+an already-running provider request.
+
+The patch also isolates the upstream circuit-breaker test's instruction writer
+so tests do not run CLI commands against live sessions.
+
+## Installation
+
+Every `./install.sh` fetches that exact commit into staging, applies the series
+once, runs `npm ci --ignore-scripts --no-audit --no-fund` and `npm run build`, then
+publishes the result at `external/opencode-advisor`. Config installation happens
+only after this succeeds. Nothing follows the upstream branch automatically.
+
+## Add a patch
+
+1. Edit source in `external/opencode-advisor`, or use a separate checkout of the
+   pinned revision. Keep durable changes here as patches, not only in that
+   ignored checkout.
+2. In the generated checkout, capture `git diff --binary` into a descriptive file
+   in this directory, for example `native-provider-config.patch`. In a separate,
+   clean checkout with no existing patches, `git diff --binary HEAD` also works.
+   If adding a new file, use `git add -N <file>` first so the diff includes it.
+3. For a later patch, start with the existing series already applied. In the
+   generated checkout, applied patches and build outputs are staged. Leave the new
+   edits unstaged and capture `git diff --binary`, so the patch contains only the
+   new changes, not the earlier series. Check every captured diff before saving it.
+4. Add the filename to `source.json` in dependency order. Use paths within this
+   directory; duplicates and missing files fail installation.
+5. After saving and checking your patch, move the edited checkout to a separate
+   working location before running `./install.sh` again. The installer refuses
+   to discard local edits or unpublished commits. It never resets or cleans
+   your checkout automatically.
+6. Run `./install.sh` twice and run the advisor tests in the resulting build.
+
+Do not capture generated `dist/` changes or dependency directories in source-only
+patches. If a change needs dependency updates, include both `package.json` and
+`package-lock.json` in the patch.
+
+## Update upstream
+
+Change `revision` to a reviewed full commit ID, rebase or regenerate the patch
+series, then install and test. Failed downloads, patches, dependency installs,
+or builds leave the previous plugin and installed config intact. Publication
+keeps a recoverable previous directory until the new build is in place.
+
+`external/opencode-advisor` is generated output, including its staged Git index
+and `.opencode-advisor-install.json` ownership record. Ignored dependencies are
+disposable. To preserve local source work, export patches or move the checkout
+aside; do not edit the ownership record.

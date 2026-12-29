@@ -36,6 +36,8 @@ command -v python3 >/dev/null 2>&1 || {
   exit 1
 }
 
+python3 "$repo_dir/scripts/prepare_advisor.py" --root "$repo_dir"
+
 python3 "$repo_dir/scripts/apply_layer.py" \
   --id generic \
   --root "$repo_dir" \

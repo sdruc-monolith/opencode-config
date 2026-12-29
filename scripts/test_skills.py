@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +10,7 @@ import tempfile
 import unittest
 
 from check_skills import check_skills
+from installer_fixtures import create_install_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,23 +65,13 @@ class SkillInstallationTests(unittest.TestCase):
     def test_migration_reinstall_and_overlay_precedence(self) -> None:
         with tempfile.TemporaryDirectory(prefix="skill-install-") as temporary:
             base = Path(temporary).resolve()
-            source = base / "source"
-            source.mkdir()
-            for directory in ("skills", "commands", "codex/agents"):
-                shutil.copytree(ROOT / directory, source / directory)
-            for relative in (
-                "install.sh", "opencode.base.jsonc", "codex/config.toml",
-                "scripts/apply_layer.py", "scripts/merge_config.py",
-            ):
-                target = source / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(ROOT / relative, target)
+            source, fixture_environment = create_install_fixture(base)
 
             homes = {runtime: base / runtime for runtime in ("opencode", "codex")}
             state = base / "state"
             state.mkdir()
             environment = {
-                **os.environ,
+                **fixture_environment,
                 "CODEX_HOME": str(homes["codex"]),
                 "OPENCODE_CONFIG_DIR": str(homes["opencode"]),
                 "AGENT_CONFIG_STATE_HOME": str(state),

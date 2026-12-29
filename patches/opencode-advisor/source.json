@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/Kayphoon/opencode-advisor.git",
+  "revision": "9c1c24f8c7f01497e1ced32bbcda939f11e4e93f",
+  "patches": [
+    "session-model-inheritance.patch"
+  ]
+}

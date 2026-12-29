@@ -12,9 +12,10 @@ installed separately under `~/.config/opencode` and `~/.codex`.
 - Work-specific MCPs, project trust settings, and skills live in a separate
   private overlay.
 
-Run `install.sh` from any directory to deep-merge this independent generic
-layer into the standard OpenCode and Codex configuration paths. The installer
-registers the layer, then rebuilds managed configuration from an empty base so
+Run `install.sh` from any directory to prepare the pinned advisor plugin and
+deep-merge this independent generic layer into the standard OpenCode and Codex
+configuration paths. Preparation requires Git, npm, and network access. The installer
+registers the layer after the plugin builds, then rebuilds managed configuration from an empty base so
 removed settings and assets disappear exactly. Other repositories can apply
 their own layers afterward; later registered layers win on conflicting values
 while non-conflicting nested dictionary entries remain.
@@ -75,10 +76,10 @@ values to take precedence over later legacy overrides. A later `permissions`
 array replaces the earlier layer's entire array, so include every rule that
 layer should retain.
 
-The ignored repository-local `opencode.jsonc` is separate, machine-specific
-configuration and is not changed by the installer. It can override installed
-settings when working in this repository. Installed configuration and private
-overlays are not migrated just by editing this source.
+If present, the ignored repository-local `opencode.jsonc` is separate,
+machine-specific configuration and is not changed by the installer. It can
+override installed settings when working in this repository. Installed
+configuration and private overlays are not migrated just by editing this source.
 
 Run the isolated installer regression tests without changing live runtime homes:
 
@@ -91,35 +92,83 @@ corresponding changes in other layers. Native V2 output is not intended for V1.
 
 ### Local advisor plugin
 
-[opencode-advisor](https://github.com/Kayphoon/opencode-advisor) is an independent
-local Git checkout at `external/opencode-advisor`, not a GitHub-hosted fork or a
-submodule. The parent repository ignores that checkout; any local source changes
-and commits belong to its own Git repository.
+[opencode-advisor](https://github.com/Kayphoon/opencode-advisor) is generated at
+`external/opencode-advisor`, not maintained as a GitHub fork or submodule.
+[Its tracked source manifest](patches/opencode-advisor/source.json) pins upstream
+commit `9c1c24f8c7f01497e1ced32bbcda939f11e4e93f` and lists local patches in
+application order. Its first patch adds session-model inheritance and native
+OpenCode generation.
 
-The plugin entry in `opencode.base.jsonc` points to the absolute directory
-`/Users/sdruc/repos/opencode-config/external/opencode-advisor`. If the configuration
-repository moves to another machine or directory, update that path.
+Every `./install.sh`:
 
-To recreate and build the checkout from this repository's root:
+1. Fetches that exact commit into a fresh staging checkout.
+2. Applies each listed patch once with `git apply --index`.
+3. Runs `npm ci --ignore-scripts --no-audit --no-fund` and `npm run build`.
+4. Publishes the successful build at `external/opencode-advisor`.
+5. Rebuilds the installed configuration, using the plugin's **absolute path**.
 
-```sh
-git clone https://github.com/Kayphoon/opencode-advisor.git external/opencode-advisor
-npm --prefix external/opencode-advisor ci --ignore-scripts --no-audit --no-fund
-npm --prefix external/opencode-advisor run build
-npm --prefix external/opencode-advisor test
-./install.sh
+The source config keeps `./external/opencode-advisor`; the layer installer
+resolves it against this repository, not the runtime config directory. The
+installed entry is currently
+`/Users/sdruc/repos/opencode-config/external/opencode-advisor`. Moving the
+repository and reinstalling produces the new absolute path automatically.
+
+Repeated installs never stack patches or follow a moving upstream branch. Each
+run fetches and rebuilds; npm may reuse its normal package cache. Failed fetches,
+patches, or builds leave the previous plugin and installed config untouched.
+Plugin preparation is serialized by a per-checkout file lock.
+
+Keep durable advisor changes as tracked patches under `patches/opencode-advisor`,
+not only in the ignored generated directory. The installer can adopt the original
+clean checkout of the pinned source, but refuses to discard source edits, staged
+changes, additional commits, or stashes. Export your work to patches and move the
+edited checkout aside before reinstalling. See the
+[patch authoring and pin-update workflow](patches/opencode-advisor/README.md).
+
+The package loads its rebuilt `dist/index.js`. The installer does not run
+upstream's tests automatically; run `npm --prefix external/opencode-advisor test`
+when changing its patches or pin. Installer tests use a local Git fixture and
+fake npm, so they do not download dependencies or contact a model backend.
+
+### Advisor models
+
+By default, **both watchdog and consultation inherit the current session's
+provider, model, and variant**, independently. The existing plugin string entry
+needs no options. Model switches affect subsequent reviews and consultations;
+one in-flight review keeps its original model for its bounded tool loop.
+
+To override either role, replace the advisor string entry under `plugins` in
+`opencode.base.jsonc` with an object:
+
+```json
+{
+  "package": "./external/opencode-advisor",
+  "options": {
+    "watchdogModel": "openai/gpt-6-luna-fast#max",
+    "consult": {
+      "model": "openai/gpt-6.1-sol#max"
+    }
+  }
+}
 ```
 
-The package loads `dist/index.js`; rerun the build after local source changes.
-The installer preserves the absolute path but does not clone or build the plugin.
+Omit `watchdogModel` or `consult.model` to inherit the session selection for that
+role. An explicit model without `#variant` uses that model's default variant;
+it does not borrow the session's variant. `advisor.json` is still supported,
+with plugin options taking precedence. Run `./install.sh` after changing options.
 
-Advisor's upstream defaults use `deepseek/deepseek-flash` at
-`http://127.0.0.1:8084/v1`. They are not replaced with this repository's OpenCode
-models. Its credential auto-discovery reads legacy `provider.<id>.options`, not
-native V2 `providers.<id>.settings` or OpenCode's stored OAuth credentials.
-Configure the intended models and an OpenAI-compatible backend separately through
-plugin options or `~/.config/opencode/advisor.json` before relying on advice.
-Do not commit API keys.
+The patch uses OpenCode's experimental standalone generation API and its stored
+provider authentication, not a separate endpoint or API key. It requires an
+OpenCode build exposing `ctx.experimental.generate.text`. There is no fallback
+to DeepSeek or localhost. Missing selection, generation API, or provider access
+makes the advisor unavailable without changing the primary session's model.
+
+The text-only generation API uses validated JSON tool requests for the existing
+read/grep/glob/advise loop, without creating auxiliary agent sessions. Native
+model and variant output limits apply; legacy advisor `maxTokens` settings are
+only concision hints, not token or cost caps. Cancellation stops the plugin's
+wait and is forwarded to the host, but a host that ignores it may continue its
+in-flight provider request. Never commit API keys.
 
 ## Session cleanup
 
