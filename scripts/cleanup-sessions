@@ -5,6 +5,10 @@
 # ///
 """Clean up OpenCode history with automatically resolved progress dependencies."""
 
+import sys
+
+sys.dont_write_bytecode = True
+
 try:
     from opencode_cleanup.cli import main
 except ModuleNotFoundError as error:

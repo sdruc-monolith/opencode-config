@@ -34,12 +34,15 @@ so tests do not run CLI commands against live sessions.
 
 Every `./install.sh` fetches that exact commit into staging, applies the series
 once, runs `npm ci --ignore-scripts --no-audit --no-fund` and `npm run build`, then
-publishes the result at `external/opencode-advisor`. Config installation happens
-only after this succeeds. Nothing follows the upstream branch automatically.
+publishes the result at the workspace root's `external/opencode-advisor`
+(`../../external/opencode-advisor` from the source checkout). Config installation
+happens only after this succeeds. Nothing follows the upstream branch
+automatically. The source checkout must use the `repo-workspace` layout;
+generated plugin code and dependencies are never put inside it.
 
 ## Add a patch
 
-1. Edit source in `external/opencode-advisor`, or use a separate checkout of the
+1. Edit source in `../../external/opencode-advisor`, or use a separate checkout of the
    pinned revision. Keep durable changes here as patches, not only in that
    ignored checkout.
 2. In the generated checkout, capture `git diff --binary` into a descriptive file
@@ -69,7 +72,7 @@ series, then install and test. Failed downloads, patches, dependency installs,
 or builds leave the previous plugin and installed config intact. Publication
 keeps a recoverable previous directory until the new build is in place.
 
-`external/opencode-advisor` is generated output, including its staged Git index
+The workspace root's `external/opencode-advisor` is generated output, including its staged Git index
 and `.opencode-advisor-install.json` ownership record. Ignored dependencies are
 disposable. To preserve local source work, export patches or move the checkout
 aside; do not edit the ownership record.

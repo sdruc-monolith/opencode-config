@@ -2,8 +2,10 @@
 
 Public, generic configuration shared by Codex and OpenCode.
 
-Clone this source repository as `~/repos/opencode-config`. Runtime files are
-installed separately under `~/.config/opencode` and `~/.codex`.
+The repository uses the `repo-workspace` layout at `~/repos/opencode-config`.
+The source checkout is `~/repos/opencode-config/worktrees/main`; the workspace
+root is not a checkout. Runtime files are installed separately under
+`~/.config/opencode` and `~/.codex`.
 
 - `opencode.base.jsonc` is the generic OpenCode source configuration.
 - `codex/` contains the generic Codex config and agents.
@@ -11,6 +13,58 @@ installed separately under `~/.config/opencode` and `~/.codex`.
   reference files and Codex interface metadata.
 - Work-specific MCPs, project trust settings, and skills live in a separate
   private overlay.
+
+## Workspace layout
+
+```text
+~/repos/opencode-config/
+├── .git                  # Pointer to the common Git store
+├── .git-store/           # Bare repository, refs, and shared Git configuration
+├── .env                  # Shared private environment file (mode 600)
+├── data/                 # Shared local data
+├── external/             # Generated third-party plugin checkout and build
+├── inspiration/          # Existing reference repositories
+├── node_modules/         # Preserved local npm dependencies
+├── package.json          # Preserved local npm metadata
+├── bun.lock              # Preserved local Bun lockfile
+├── .ruff_cache/          # Shared lint cache
+├── __pycache__/          # Preserved Python bytecode caches
+├── .playwright-mcp/      # Browser output
+├── artifacts/
+│   ├── plans/            # Includes the existing local plans
+│   ├── reports/
+│   ├── logs/
+│   └── runs/
+└── worktrees/
+    └── main/             # Source checkout on the main branch
+        ├── .env -> ../../.env
+        ├── data -> ../../data
+        ├── install.sh
+        └── ...
+```
+
+Use the checkout for source changes, installation, and tests:
+
+```sh
+cd ~/repos/opencode-config/worktrees/main
+./install.sh
+```
+
+To create an equivalent fresh workspace when the destination does not exist:
+
+```sh
+repo-workspace git@mongh:sdruc-monolith/opencode-config.git ~/repos/opencode-config
+```
+
+The shared `.env` and `data` links are excluded through `.git-store/info/exclude`.
+Keep plans, reports, logs, and run outputs in the workspace's shared `artifacts`
+directory, not alongside source files. From the main checkout, that directory is
+`../../artifacts`. Existing local dependencies, references, caches, and browser
+output live directly under the workspace root, outside the source checkout.
+The source's `ruff.toml` directs Ruff's cache to that root, and the installer
+disables Python bytecode writes so it does not recreate checkout caches.
+
+## Installation
 
 Run `install.sh` from any directory to prepare the pinned advisor plugin and
 deep-merge this independent generic layer into the standard OpenCode and Codex
@@ -21,7 +75,8 @@ their own layers afterward; later registered layers win on conflicting values
 while non-conflicting nested dictionary entries remain.
 
 Configuration files are generated, while commands, agents, and skills are
-copied into their runtime directories. The installer does not create symlinks.
+copied into their runtime directories. The installer does not create symlinks
+for runtime assets; the shared workspace links above are separate.
 Both runtimes receive their skills from the same `skills/` tree. Installed
 copies are deployment outputs; edit the source once and rerun `./install.sh`.
 
@@ -93,7 +148,9 @@ corresponding changes in other layers. Native V2 output is not intended for V1.
 ### Local advisor plugin
 
 [opencode-advisor](https://github.com/Kayphoon/opencode-advisor) is generated at
-`external/opencode-advisor`, not maintained as a GitHub fork or submodule.
+the workspace root's `external/opencode-advisor`
+(`../../external/opencode-advisor` from the source checkout), not maintained as a
+GitHub fork or submodule.
 [Its tracked source manifest](patches/opencode-advisor/source.json) pins upstream
 commit `9c1c24f8c7f01497e1ced32bbcda939f11e4e93f` and lists local patches in
 application order. Its first patch adds session-model inheritance and native
@@ -104,14 +161,16 @@ Every `./install.sh`:
 1. Fetches that exact commit into a fresh staging checkout.
 2. Applies each listed patch once with `git apply --index`.
 3. Runs `npm ci --ignore-scripts --no-audit --no-fund` and `npm run build`.
-4. Publishes the successful build at `external/opencode-advisor`.
+4. Publishes the successful build at the workspace root's `external/opencode-advisor`.
 5. Rebuilds the installed configuration, using the plugin's **absolute path**.
 
-The source config keeps `./external/opencode-advisor`; the layer installer
+The source config keeps `../../external/opencode-advisor`; the layer installer
 resolves it against this repository, not the runtime config directory. The
 installed entry is currently
-`/Users/sdruc/repos/opencode-config/external/opencode-advisor`. Moving the
-repository and reinstalling produces the new absolute path automatically.
+`/Users/sdruc/repos/opencode-config/external/opencode-advisor`. The preparer
+requires the `repo-workspace` layout and never creates this build inside the
+source checkout. Moving the workspace and reinstalling produces the new
+absolute path automatically.
 
 Repeated installs never stack patches or follow a moving upstream branch. Each
 run fetches and rebuilds; npm may reuse its normal package cache. Failed fetches,
@@ -126,24 +185,29 @@ edited checkout aside before reinstalling. See the
 [patch authoring and pin-update workflow](patches/opencode-advisor/README.md).
 
 The package loads its rebuilt `dist/index.js`. The installer does not run
-upstream's tests automatically; run `npm --prefix external/opencode-advisor test`
+upstream's tests automatically; run `npm --prefix ../../external/opencode-advisor test`
 when changing its patches or pin. Installer tests use a local Git fixture and
 fake npm, so they do not download dependencies or contact a model backend.
 
 ### Advisor models
 
-By default, **both watchdog and consultation inherit the current session's
-provider, model, and variant**, independently. The existing plugin string entry
-needs no options. Model switches affect subsequent reviews and consultations;
+When enabled, **both watchdog and consultation inherit the current session's
+provider, model, and variant**, independently. No per-role model options are
+required. Model switches affect subsequent reviews and consultations;
 one in-flight review keeps its original model for its bounded tool loop.
 
-To override either role, replace the advisor string entry under `plugins` in
-`opencode.base.jsonc` with an object:
+The advisor is currently turned off through `"options": {"enabled": false}` in
+`opencode.base.jsonc`. Both the watchdog and consultation stay off until that
+master switch is removed or set to `true`, followed by `./install.sh`.
+
+To enable it with explicit overrides, use this entry under `plugins` in
+`opencode.base.jsonc`:
 
 ```json
 {
-  "package": "./external/opencode-advisor",
+  "package": "../../external/opencode-advisor",
   "options": {
+    "enabled": true,
     "watchdogModel": "openai/gpt-6-luna-fast#max",
     "consult": {
       "model": "openai/gpt-6.1-sol#max"
@@ -367,6 +431,10 @@ Python references are loaded for the relevant task:
   measurements, execution plans, memory, and engine migrations.
 
 ### Plan directories
+
+For this repository, use the shared workspace plan directory
+`../../artifacts/plans` from `worktrees/main`. The examples below describe the
+general planning convention used by the shared skills in other repositories.
 
 New saved plans use `<NNN><optional-letter>_<name>/` in the project's established
 plan location, defaulting to `artifacts/plans/`. For example:

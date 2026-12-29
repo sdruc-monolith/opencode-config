@@ -28,8 +28,9 @@ def git(directory: Path, *arguments: str) -> str:
 def create_install_fixture(base: Path) -> tuple[Path, dict[str, str]]:
     """Copy this worktree's installer and give it a local upstream and fake npm."""
     base = base.resolve()
-    source = base / "source"
-    source.mkdir()
+    source = base / "worktrees/main"
+    source.mkdir(parents=True)
+    (base / ".git-store").mkdir()
     for directory in ("skills", "commands", "codex/agents"):
         shutil.copytree(ROOT / directory, source / directory)
     for relative in (

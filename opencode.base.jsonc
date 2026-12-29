@@ -2,7 +2,12 @@
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     "opencode-todolist",
-    "./external/opencode-advisor"
+    {
+      "package": "../../external/opencode-advisor",
+      "options": {
+        "enabled": false
+      }
+    }
   ],
   "snapshots": false,
   "permissions": [

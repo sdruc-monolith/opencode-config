@@ -23,7 +23,7 @@ class AdvisorInstallationTests(unittest.TestCase):
         self.source, self.environment = create_install_fixture(self.base)
         self.manifest = self.source / "patches/opencode-advisor/source.json"
         self.definition = json.loads(self.manifest.read_text())
-        self.target = self.source / "external/opencode-advisor"
+        self.target = self.base / "external/opencode-advisor"
 
     def prepare(self, success: bool = True) -> subprocess.CompletedProcess[str]:
         result = subprocess.run(
@@ -37,7 +37,7 @@ class AdvisorInstallationTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         else:
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(list((self.source / "external").glob(".opencode-advisor-stage-*")), [])
+        self.assertEqual(list(self.target.parent.glob(".opencode-advisor-stage-*")), [])
         return result
 
     def save_definition(self) -> None:
@@ -172,7 +172,7 @@ class AdvisorInstallationTests(unittest.TestCase):
 
     def test_publication_failure_restores_the_previous_directory(self) -> None:
         self.prepare()
-        replacement = self.source / "external/replacement"
+        replacement = self.target.parent / "replacement"
         replacement.mkdir()
         original_rename = Path.rename
 
@@ -215,6 +215,12 @@ class AdvisorInstallationTests(unittest.TestCase):
         self.prepare(success=False)
         self.assertTrue(self.target.is_symlink())
         self.assertEqual((other / "notes.txt").read_text(), "keep me")
+
+    def test_non_workspace_checkout_is_rejected(self) -> None:
+        (self.base / ".git-store").rmdir()
+        result = self.prepare(success=False)
+        self.assertIn("repo-workspace checkout", result.stderr)
+        self.assertFalse(self.target.exists())
 
 
 if __name__ == "__main__":

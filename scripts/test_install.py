@@ -26,8 +26,13 @@ class InstallationOptionTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.base = Path(temporary.name)
         self.source, environment = create_install_fixture(self.base)
+        self.advisor = self.base.resolve() / "external/opencode-advisor"
         self.expected_plugins = [
-            "opencode-todolist", str(self.source / "external/opencode-advisor"),
+            "opencode-todolist",
+            {
+                "package": str(self.advisor),
+                "options": {"enabled": False},
+            },
         ]
         self.opencode_home = self.base / "opencode"
         self.codex_home = self.base / "codex"
@@ -207,8 +212,10 @@ class InstallationOptionTests(unittest.TestCase):
 
     def test_every_install_builds_advisor_before_publishing_config(self) -> None:
         self.assert_installed()
-        built = self.source / "external/opencode-advisor/dist/index.js"
+        built = self.advisor / "dist/index.js"
         self.assertEqual(built.read_text(), "export const message = 'upstream';\n")
+        self.assertFalse(self.advisor.is_relative_to(self.source))
+        self.assertFalse((self.source / "external").exists())
         config_before = (self.opencode_home / "opencode.jsonc").read_bytes()
         self.assert_installed()
         self.assertEqual((self.opencode_home / "opencode.jsonc").read_bytes(), config_before)
@@ -240,6 +247,11 @@ class InstallationOptionTests(unittest.TestCase):
             },
             "-disabled.plugin",
         ])
+
+    def test_install_does_not_write_bytecode_into_checkout(self) -> None:
+        self.environment.pop("PYTHONDONTWRITEBYTECODE", None)
+        self.assert_installed()
+        self.assertEqual(list(self.source.rglob("__pycache__")), [])
 
     def test_help_and_invalid_options_do_not_install(self) -> None:
         for argument in ("--help", "-h", "--unknown", "unexpected"):

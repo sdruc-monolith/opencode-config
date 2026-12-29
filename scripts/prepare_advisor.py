@@ -66,7 +66,13 @@ class AdvisorInstaller:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
         self.source = AdvisorSource.load(self.root / "patches/opencode-advisor/source.json")
-        self.external = self.root / "external"
+        self.workspace = self.root.parent.parent
+        if self.root.parent.name != "worktrees" or not (self.workspace / ".git-store").is_dir():
+            raise ValueError(
+                "Advisor installation requires a repo-workspace checkout at "
+                "<workspace>/worktrees/<name> with a shared .git-store."
+            )
+        self.external = self.workspace / "external"
         self.target = self.external / "opencode-advisor"
         self.previous = self.external / ".opencode-advisor.previous"
 
