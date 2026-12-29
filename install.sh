@@ -14,7 +14,7 @@ for argument in "$@"; do
       printf '%s\n' \
         'Usage: install.sh [--auto-allow]' \
         '' \
-        '--auto-allow sets OpenCode permission to allow and Codex approval_policy to never in the generic layer.' \
+        '--auto-allow sets OpenCode permissions to an allow-all rule and Codex approval_policy to never in the generic layer.' \
         'Without it, this layer uses its normal permission and approval settings.' \
         'Later configuration layers retain precedence.'
       exit 0

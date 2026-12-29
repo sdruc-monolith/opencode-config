@@ -7,3 +7,4 @@ plans
 /opencode.jsonc
 __pycache__/
 *.py[cod]
+/external/opencode-advisor/

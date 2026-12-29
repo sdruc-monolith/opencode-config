@@ -138,7 +138,9 @@ def main() -> None:
     for registered in layers:
         registered_opencode = load_config("json", Path(registered["opencode_config"]))
         if registered.get("opencode_auto_allow", False):
-            registered_opencode["permission"] = "allow"
+            registered_opencode["permissions"] = [
+                {"action": "*", "resource": "*", "effect": "allow"}
+            ]
         opencode_config = deep_merge(
             opencode_config, registered_opencode
         )

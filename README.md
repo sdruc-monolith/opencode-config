@@ -32,16 +32,94 @@ Install with auto-allow enabled for both runtimes:
 ./install.sh --auto-allow
 ```
 
-This sets OpenCode `permission` to `"allow"` and Codex `approval_policy` to
-`"never"`. A normal `./install.sh` uses the source configuration's normal settings:
-no OpenCode permission override and Codex `approval_policy = "on-request"`.
+This sets OpenCode `permissions` to
+`[{"action": "*", "resource": "*", "effect": "allow"}]` and Codex
+`approval_policy` to `"never"`. A normal `./install.sh` uses the source
+configuration's normal settings: ask before accessing external directories,
+otherwise retain OpenCode's built-in permissions, and use Codex
+`approval_policy = "on-request"`.
 Reinstalling without the flag removes this layer's previous auto-allow choices.
 The choices are stored with the generic layer registration and preserved when
 other layers are applied; later layers and runtime agent/project rules retain
 their precedence.
 
-Quit and restart OpenCode and start a new Codex session after installing to load
-the updated configuration.
+OpenCode reloads configuration on save; use `/reload` to force a full reload.
+Start a new Codex session to load its updated configuration.
+
+### OpenCode 2.x configuration
+
+`opencode.base.jsonc` uses the native V2 format:
+
+- `agents` and `providers` replace the singular V1 maps. Agent variants are
+  part of the model reference, for example `openai/gpt-6-luna-fast#max`.
+- `agents.title.model` replaces `small_model`, and `snapshots` replaces
+  `snapshot`.
+- MCP definitions live under `mcp.servers`. Zotero retains its 120-second
+  catalog and execution timeouts and its environment-variable references.
+- `permissions` uses ordered action/resource/effect rules. The generic layer
+  explicitly asks before external-directory access to preserve V1 behavior;
+  `--auto-allow` replaces this layer's rules with an allow-all rule.
+- The unsupported V1 `experimental.openTelemetry` flag is removed.
+- `plugins` includes the V2 `opencode-todolist` package for session checklists
+  and the local advisor checkout described below.
+
+Commands and skills already use supported layouts and need no conversion.
+Terminal-only settings belong in global `~/.config/opencode/cli.json`, not in
+this server configuration.
+
+Before running `./install.sh`, migrate any private overlays that override the
+same settings to native V2 syntax too. The installer merges dictionaries and
+replaces scalar and array values with later-layer values; it does not translate
+V1 syntax. Mixing legacy and native names in the generated file can cause native
+values to take precedence over later legacy overrides. A later `permissions`
+array replaces the earlier layer's entire array, so include every rule that
+layer should retain.
+
+The ignored repository-local `opencode.jsonc` is separate, machine-specific
+configuration and is not changed by the installer. It can override installed
+settings when working in this repository. Installed configuration and private
+overlays are not migrated just by editing this source.
+
+Run the isolated installer regression tests without changing live runtime homes:
+
+```sh
+python3 -B -m unittest discover -s scripts -p 'test_install.py' -v
+```
+
+See the [V2 migration guide](https://opencode.ai/docs/migrate-v1/) for
+corresponding changes in other layers. Native V2 output is not intended for V1.
+
+### Local advisor plugin
+
+[opencode-advisor](https://github.com/Kayphoon/opencode-advisor) is an independent
+local Git checkout at `external/opencode-advisor`, not a GitHub-hosted fork or a
+submodule. The parent repository ignores that checkout; any local source changes
+and commits belong to its own Git repository.
+
+The plugin entry in `opencode.base.jsonc` points to the absolute directory
+`/Users/sdruc/repos/opencode-config/external/opencode-advisor`. If the configuration
+repository moves to another machine or directory, update that path.
+
+To recreate and build the checkout from this repository's root:
+
+```sh
+git clone https://github.com/Kayphoon/opencode-advisor.git external/opencode-advisor
+npm --prefix external/opencode-advisor ci --ignore-scripts --no-audit --no-fund
+npm --prefix external/opencode-advisor run build
+npm --prefix external/opencode-advisor test
+./install.sh
+```
+
+The package loads `dist/index.js`; rerun the build after local source changes.
+The installer preserves the absolute path but does not clone or build the plugin.
+
+Advisor's upstream defaults use `deepseek/deepseek-flash` at
+`http://127.0.0.1:8084/v1`. They are not replaced with this repository's OpenCode
+models. Its credential auto-discovery reads legacy `provider.<id>.options`, not
+native V2 `providers.<id>.settings` or OpenCode's stored OAuth credentials.
+Configure the intended models and an OpenAI-compatible backend separately through
+plugin options or `~/.config/opencode/advisor.json` before relying on advice.
+Do not commit API keys.
 
 ## Session cleanup
 

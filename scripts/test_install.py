@@ -14,6 +14,14 @@ from merge_config import parse_toml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+EXTERNAL_DIRECTORY_PERMISSION = {
+    "action": "external_directory", "resource": "*", "effect": "ask",
+}
+AUTO_ALLOW_PERMISSION = {"action": "*", "resource": "*", "effect": "allow"}
+EXPECTED_PLUGINS = [
+    "opencode-todolist",
+    "/Users/sdruc/repos/opencode-config/external/opencode-advisor",
+]
 
 
 class InstallationOptionTests(unittest.TestCase):
@@ -44,14 +52,36 @@ class InstallationOptionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads((self.opencode_home / "opencode.jsonc").read_text())
 
+    def apply_overlay(self, config: dict[str, object], codex: str = "") -> dict[str, object]:
+        overlay = self.base / "overlay"
+        overlay.mkdir(exist_ok=True)
+        (overlay / "opencode.jsonc").write_text(json.dumps(config))
+        (overlay / "codex.toml").write_text(codex)
+        result = subprocess.run(
+            [
+                sys.executable, "-B", str(ROOT / "scripts/apply_layer.py"),
+                "--id", "work", "--root", str(overlay),
+                "--opencode-config", "opencode.jsonc", "--codex-config", "codex.toml",
+                "--codex-home", str(self.codex_home),
+                "--opencode-home", str(self.opencode_home),
+                "--state-home", str(self.state_home),
+            ],
+            cwd=self.base, env=self.environment,
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return json.loads((self.opencode_home / "opencode.jsonc").read_text())
+
     def test_auto_allow_is_opt_in_and_removed_by_normal_reinstall(self) -> None:
         config = self.assert_installed()
         self.assertNotIn("permission", config)
+        self.assertEqual(config["permissions"], [EXTERNAL_DIRECTORY_PERMISSION])
         original_codex = parse_toml((self.codex_home / "config.toml").read_text())
         self.assertEqual(original_codex["approval_policy"], "on-request")
 
         config = self.assert_installed("--auto-allow")
-        self.assertEqual(config["permission"], "allow")
+        self.assertNotIn("permission", config)
+        self.assertEqual(config["permissions"], [AUTO_ALLOW_PERMISSION])
         registry = json.loads((self.state_home / "layers.json").read_text())
         self.assertTrue(registry["layers"][0]["opencode_auto_allow"])
         self.assertTrue(registry["layers"][0]["codex_auto_allow"])
@@ -60,10 +90,15 @@ class InstallationOptionTests(unittest.TestCase):
             {**original_codex, "approval_policy": "never"},
         )
         self.assertNotIn("permission", json.loads((ROOT / "opencode.base.jsonc").read_text()))
+        self.assertEqual(
+            json.loads((ROOT / "opencode.base.jsonc").read_text())["permissions"],
+            [EXTERNAL_DIRECTORY_PERMISSION],
+        )
         self.assertEqual(parse_toml((ROOT / "codex/config.toml").read_text())["approval_policy"], "on-request")
 
         config = self.assert_installed()
         self.assertNotIn("permission", config)
+        self.assertEqual(config["permissions"], [EXTERNAL_DIRECTORY_PERMISSION])
         registry = json.loads((self.state_home / "layers.json").read_text())
         self.assertNotIn("opencode_auto_allow", registry["layers"][0])
         self.assertNotIn("codex_auto_allow", registry["layers"][0])
@@ -71,52 +106,104 @@ class InstallationOptionTests(unittest.TestCase):
 
     def test_auto_allow_persists_across_rebuilds_and_respects_later_layers(self) -> None:
         self.assert_installed("--auto-allow")
-        overlay = self.base / "overlay"
-        overlay.mkdir()
-        overlay_config = overlay / "opencode.jsonc"
-        overlay_config.write_text("{}\n")
-        codex_overlay = overlay / "codex.toml"
-        codex_overlay.write_text("")
-        command = [
-            sys.executable, "-B", str(ROOT / "scripts/apply_layer.py"),
-            "--id", "work", "--root", str(overlay),
-            "--opencode-config", "opencode.jsonc", "--codex-config", "codex.toml",
-            "--codex-home", str(self.codex_home),
-            "--opencode-home", str(self.opencode_home),
-            "--state-home", str(self.state_home),
-        ]
-        for permissions in (None, {"bash": "ask"}, "deny"):
+        for permissions in (
+            None,
+            [{"action": "shell", "resource": "*", "effect": "ask"}],
+            [{"action": "*", "resource": "*", "effect": "deny"}],
+        ):
             with self.subTest(permissions=permissions):
-                overlay_config.write_text(json.dumps(
-                    {} if permissions is None else {"permission": permissions}
-                ))
-                codex_overlay.write_text(
-                    "" if permissions is None else 'approval_policy = "on-request"\n'
+                config = self.apply_overlay(
+                    {} if permissions is None else {"permissions": permissions},
+                    "" if permissions is None else 'approval_policy = "on-request"\n',
                 )
-                result = subprocess.run(
-                    command, cwd=self.base, env=self.environment,
-                    capture_output=True, text=True, timeout=60,
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                config = json.loads((self.opencode_home / "opencode.jsonc").read_text())
-                expected = "allow" if permissions is None else permissions
+                expected = [AUTO_ALLOW_PERMISSION] if permissions is None else permissions
                 expected_approval = "never" if permissions is None else "on-request"
-                self.assertEqual(config["permission"], expected)
+                self.assertNotIn("permission", config)
+                self.assertEqual(config["permissions"], expected)
                 self.assertEqual(
                     parse_toml((self.codex_home / "config.toml").read_text())["approval_policy"],
                     expected_approval,
                 )
-                self.assertEqual(self.assert_installed("--auto-allow")["permission"], expected)
+                self.assertEqual(self.assert_installed("--auto-allow")["permissions"], expected)
                 self.assertEqual(
                     parse_toml((self.codex_home / "config.toml").read_text())["approval_policy"],
                     expected_approval,
                 )
 
-        self.assertEqual(self.assert_installed()["permission"], "deny")
+        self.assertEqual(
+            self.assert_installed()["permissions"],
+            [{"action": "*", "resource": "*", "effect": "deny"}],
+        )
         self.assertEqual(
             parse_toml((self.codex_home / "config.toml").read_text())["approval_policy"],
             "on-request",
         )
+
+    def test_installed_opencode_config_uses_native_v2_fields(self) -> None:
+        config = self.assert_installed()
+        self.assertEqual(config["$schema"], "https://opencode.ai/config.json")
+        for legacy in ("small_model", "snapshot", "agent", "provider", "permission", "plugin"):
+            self.assertNotIn(legacy, config)
+        self.assertFalse(config["snapshots"])
+        self.assertEqual(config["plugins"], EXPECTED_PLUGINS)
+        self.assertEqual(config["agents"]["title"]["model"], "openai/gpt-6-luna")
+        for agent in ("explore", "general"):
+            self.assertEqual(
+                config["agents"][agent]["model"], "openai/gpt-6-luna-fast#max",
+            )
+            self.assertNotIn("variant", config["agents"][agent])
+        for model in config["providers"]["openai"]["models"].values():
+            self.assertEqual(
+                model["limit"], {"context": 500000, "input": 500000, "output": 32000},
+            )
+        self.assertIn("gpt-6-luna-fast", config["providers"]["openai"]["models"])
+        self.assertEqual(set(config["mcp"]), {"servers"})
+        servers = config["mcp"]["servers"]
+        self.assertEqual(set(servers), {"duckduckgo", "alphaxiv", "zotero", "playwright"})
+        self.assertEqual(servers["duckduckgo"]["command"], ["uvx", "duckduckgo-mcp-server"])
+        self.assertNotIn("oauth", servers["alphaxiv"])
+        self.assertEqual(
+            servers["zotero"]["timeout"], {"catalog": 120000, "execution": 120000},
+        )
+        self.assertEqual(
+            servers["zotero"]["environment"]["ZOTERO_API_KEY"], "{env:ZOTERO_API_KEY}",
+        )
+        self.assertEqual(servers["playwright"]["command"], ["npx", "-y", "@playwright/mcp"])
+        self.assertNotIn("openTelemetry", config.get("experimental", {}))
+
+    def test_native_overlay_preserves_nested_settings_across_reinstalls(self) -> None:
+        self.assert_installed()
+        overlay = {
+            "agents": {"general": {"model": "openai/gpt-6.1-sol#max"}},
+            "providers": {
+                "openai": {"models": {"gpt-6.1-sol": {"limit": {"output": 64000}}}},
+            },
+            "mcp": {"servers": {
+                "zotero": {"timeout": {"catalog": 180000}},
+                "work": {"type": "remote", "url": "https://example.com/mcp"},
+            }},
+        }
+        configs = [self.apply_overlay(overlay), self.assert_installed()]
+        for config in configs:
+            with self.subTest(config=config):
+                self.assertEqual(
+                    config["agents"]["general"]["model"], "openai/gpt-6.1-sol#max",
+                )
+                self.assertEqual(
+                    config["agents"]["explore"]["model"], "openai/gpt-6-luna-fast#max",
+                )
+                self.assertEqual(
+                    config["providers"]["openai"]["models"]["gpt-6.1-sol"]["limit"],
+                    {"context": 500000, "input": 500000, "output": 64000},
+                )
+                servers = config["mcp"]["servers"]
+                self.assertEqual(
+                    servers["zotero"]["timeout"], {"catalog": 180000, "execution": 120000},
+                )
+                self.assertEqual(servers["zotero"]["command"], ["zotero-mcp"])
+                self.assertEqual(servers["work"]["url"], "https://example.com/mcp")
+                self.assertIn("duckduckgo", servers)
+                self.assertEqual(config["plugins"], EXPECTED_PLUGINS)
 
     def test_help_and_invalid_options_do_not_install(self) -> None:
         for argument in ("--help", "-h", "--unknown", "unexpected"):
