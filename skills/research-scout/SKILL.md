@@ -1,94 +1,162 @@
 ---
 name: research-scout
-description: Find recent alphaXiv or arXiv papers matching Zotero research interests and save linked plain-language digests in Zotero, explaining methods, evidence, and limitations without unexplained jargon. Let the user assess summaries and explicitly select papers to import; never import papers automatically. Use for research scouting, paper digests, or importing user-selected papers.
+description: Scout recent research matching Zotero interests, save accessible but technically specific digests, and import only user-selected papers. Use for paper discovery, research digests, and selective Zotero curation.
 ---
 
-Help me digest recent research and decide which papers deserve a place in my Zotero library. Optional user guidance, constraints, or limits are provided in the `user_prompt` tag:
+Save linked summaries for review; import papers only after explicit selection.
+Use the current date and honor the user's constraints, including any
+`user_prompt` guidance. A no-write request overrides all saving and indexing.
+Default writes are limited to the digest document/note, their tags, and indexing:
+no candidate paper items, PDF attachments, or unrelated library changes.
 
-<user_prompt>
-Use any focus, constraints, or limits from the user's current request.
-</user_prompt>
+## Default workflow
 
-Use the current date as the reference date.
+1. **Learn interests.** Read `Research Interests Summary` and its child notes in
+   Zotero's top-level `Research Interests` collection. If missing, infer interests
+   from the collection tree, especially Physical AI, Agentic Scientific Discovery,
+   SciML, Data Center, LLM, Battery, Semiconductor, and Anomaly Detection. If Zotero
+   cannot be read, use known request/context interests and disclose incomplete
+   personalization and duplicate checks.
+2. **Find new work.** Search alphaXiv/arXiv for papers published or meaningfully
+   updated **since the last successful digest for the same scope**, ending at this
+   run's start time. Without a reliable checkpoint, use the last **24 hours** and
+   disclose that fallback. Honor explicit date-window overrides. Select **up to
+   10 strong summaries**, a ceiling rather than a target; do not backfill with
+   older papers unless requested. Rank by interests and focus preferences, with
+   limited adjacent/trending work only within scope.
+3. **Check and read.** Deduplicate by normalized arXiv ID, DOI, title, or URL.
+   Skip papers already summarized in earlier digests or already imported, unless
+   a meaningful new version falls within the search window; explain what changed.
+   Prior summary coverage is not a bibliographic import. Read full-text methods,
+   results, and limitations through public HTML/PDF where possible; do not import
+   papers just to read them.
+4. **Write and save.** Use the format below, save the digest to Zotero, and return
+   its numbered shortlist and confirmed links/keys. If nothing qualifies, save a
+   short no-match digest. Finish unattended runs without waiting for a response.
 
-Goal:
-Find relevant alphaXiv/arXiv papers and save a dated, easy-to-read digest with their summaries in Zotero. Explain what the researchers did, what they found, and how convincing the evidence is in simple terms, without losing the facts needed to judge the claims. Do not try to persuade me that a paper is valid; distinguish what its evidence supports from what remains unverified. Return a shortlist and links/keys for the saved digest in the conversation/headless output.
+## Reader model
 
-Selection and write boundary:
-- By default, save one dated digest document and its linked technical summaries in `Research Interests`, using the digest storage rules below. These are summary/report records, not bibliographic imports of the candidate papers. Do not import candidate paper items, attach their PDFs, or change unrelated library material before selection.
-- Import only papers I explicitly select by title, DOI, URL, or numbered entry in an identifiable digest. A scouting request, a recurring/headless run, or generic guidance to import good matches is not approval to choose papers on my behalf. A digest-size limit is not an import allowance.
-- For discovery and import duplicate checks, distinguish actual bibliographic paper items from digest documents and summary notes. Mentioning a title, DOI, or URL in a saved digest does not mean that paper has been imported; never reuse the digest document/note as the paper item.
-- Resolve numbered selections against the referenced digest, reading its saved Zotero note when needed, not a fresh search or reordered shortlist. If a selection is ambiguous or that digest is unavailable, make no imports and explain what identification is needed.
-- Import approval covers only the selected papers, their attachments/summary notes, and the indexing below. Reuse the existing digest on an import-only follow-up; do not create another digest/report just to record the imports.
-- An explicit read-only/no-write request overrides automatic digest storage and indexing. In that case, return the full linked digest in the conversation/headless output instead.
+Write for a technically knowledgeable reader mapping new work onto existing
+knowledge, not studying every paper from scratch.
 
-Research-interest source of truth:
-- Use Zotero first. Look for the top-level collection named `Research Interests`, then read the item titled `Research Interests Summary` and its child note(s).
-- If that item is unavailable, infer interests from the Zotero collection tree, especially: Physical AI, Agentic Scientific Discovery, SciML, Data Center, LLM, Battery, Semiconductor, and Anomaly Detection.
-- Honor explicit user scope, exclusions, date windows, summary counts, import limits, and write restrictions as hard constraints that override defaults. Rank eligible papers using these Zotero research interests and any softer focus preferences. An exclusive focus also excludes adjacent/trending exploration outside that focus.
+- Pair general concepts with named implementations inline: “A search algorithm
+  (beam search plus backward elimination) explores combinations of LLM-generated
+  equation terms.”
+- Preserve established terms such as **ablation study**, **least squares**, and
+  **holdout**. Briefly explain genuinely unfamiliar concepts; do not substitute
+  vaguer paraphrases or hide mechanisms behind “solver,” “agent,” or “optimization.”
+- Remove repetition and unnecessary background, not methodological substance.
+  Avoid tutorials, unexplained lists of method names, and analogies that replace
+  the actual mechanism. Aim for conceptual accessibility with technical specificity.
 
-Zotero access and recovery:
-- Check available configuration/status information and tool documentation before accessing Zotero. Local-only mode supports reading interests; saving digests/notes and importing selected papers require writable web/hybrid access under the write boundary above. Do not expose credentials or create test items to probe access. Unavailable writes do not block preparing the digest, but must be reported as a storage failure.
-- Attempt desktop-app recovery only for a confirmed local desktop API failure on macOS. If Zotero is not running, start it with `open -a Zotero` and retry after initialization. If it was already running, restart it once with `osascript -e 'quit app "Zotero"'`, then `open -a Zotero`, and retry after initialization.
-- Do not restart the app for web API, authentication, or write-permission failures, or run macOS commands on other platforms. If the backend is unknown, do not guess that restarting the app will help.
-- Allow at most one start/restart recovery cycle per run, then continue conservatively if possible and report the unresolved issue. Before repeating any write whose outcome is unknown, reconcile it under the filing rules below; restarting the app does not establish that a write failed.
-- If Zotero interests cannot be read, use only interests already known from the request/context, label personalization and duplicate checks as incomplete, and still provide a digest where possible. Do not pretend the library was checked.
+## Digest format
 
-Collection semantics:
-- Treat the top-level `Research Interests` collection as an organizational/reporting collection, not the default destination for imported papers.
-- Save digest documents and their summary notes directly in `Research Interests`, not as candidate paper entries in topic collections. Do not update research-interest source material. If the reporting collection is unavailable, keep the digest in the conversation/headless output.
-- Put approved paper imports in the most relevant existing topic subcollection or other specific collection.
-- Do not also add imported papers directly to `Research Interests` unless no better topic or specific collection exists. If this fallback is used, mention it in the import outcome.
+Title: `Research Scout Digest - <Concise Focus> - YYYY-MM-DD` (omit absent focus).
+Start with the scope, exact search-window start/end (ISO 8601 with timezone),
+search-completion status, priorities, access gaps, and a numbered shortlist with
+one-line takeaways. Keep candidate numbers stable within the digest.
 
-Discovery workflow:
-1. Search alphaXiv/arXiv for recent papers related to my interests. Default to the last 30 days and up to 10 strong candidate summaries per digest, not a daily import quota. Return fewer when relevance or source detail is insufficient; user-requested summary counts override this default.
-2. Apply the user's hard constraints, then prioritize eligible papers from the Research Interests summary, Zotero collection structure, and softer focus preferences.
-3. Include a small amount of adjacent/trending exploration when it plausibly connects to my interests and stays within the user's constraints.
-4. Deduplicate candidates by normalized arXiv ID, DOI, title, or URL. Use Zotero reads to identify papers already in the library; normally omit those from the new-paper shortlist, or clearly mark them when a meaningful update merits coverage.
-5. Inspect the paper's full text, especially methods, experiments/results, and limitations, before writing a technical assessment. Prefer public arXiv HTML/PDF or other available paper content; do not import a paper into Zotero just to read it. Clearly label an abstract-only candidate and do not invent missing technical detail or treat it as validated.
-6. Prepare and save the digest below, then return its shortlist and confirmed Zotero links/keys. If nothing is a strong fit, save a short no-match digest rather than filling a quota. Follow the storage fallback when saving is blocked. Perform paper imports only after explicit selection under the write boundary above.
+For each paper, give its exact title, available authors/date, a clickable canonical
+paper link, a verified PDF link when available, and useful verified code/data links.
+Keep these beside the summary, not just in an end-of-report source list.
 
-Plain-language digest requirements:
-- Title the output `Research Scout Digest - <Concise Focus> - YYYY-MM-DD`, omitting the focus segment when none was supplied. Start with the search window, priorities used, source coverage, and a compact numbered shortlist with one-line takeaways.
-- Give each candidate a stable number within that digest, exact title, authors/date when available, and a clickable canonical paper-page link. Include a direct PDF link when available and verified, plus verified code/data links when useful. Keep these links with each summary, not only in a sources list at the end.
-- Write for a curious, scientifically literate reader who is not a specialist in that paper's field. Use short sentences, familiar words, and small paragraphs or bullets. Replace domain-specific jargon with what it means in practice; do not merely expand an acronym into an equally opaque phrase. When a technical term is essential, explain it at first use. Preserve exact paper titles, but make the takeaway understandable without knowing their terminology.
-- Follow the shortlist with a useful summary for each candidate, typically 300–500 words when source detail supports it. This is a soft target, not a cap: go longer when needed to explain the method, test setup, key findings, assumptions, or important limitations clearly. Preserve decision-relevant detail rather than compressing it away for brevity, while avoiding repetition and padding when sources are sparse. Use these short labeled sections:
-  - **Why it matters:** the problem in everyday terms and why it connects to my interests.
-  - **What they did:** explain the main idea and the actual steps in plain language, including what goes in, what comes out, and what changed from earlier approaches. A brief example or analogy can help, but must not replace the real method or imply capabilities the paper did not show. Omit equations and algorithm notation unless I ask for them.
-  - **What they found:** give the strongest concrete result, what it was compared with, and how it was tested. Explain what the measurement means and whether higher or lower is better; keep the reported numbers, units, and comparison conditions accurate. Cite decisive sections, tables, or figures when available. Distinguish the authors' results from anything independently checked.
-  - **How convincing is it?** explain the strongest support and the main catch. As applicable, say whether comparisons were fair, test answers might have appeared in training, enough examples were tested, the result held in new settings, or the method cost more time/money. Distinguish observed weaknesses from unanswered questions and missing evidence. Avoid specialist labels when a simple explanation works.
-  - **Worth a closer look?** give a short, reasoned takeaway such as convincing for the tested case, promising but not proven more broadly, or not enough evidence yet. Say what I should check next in the linked paper. This is a reading assessment, not independent replication or proof of validity.
-- Add a brief **What I checked** line naming the paper sections inspected or stating that only the abstract was available. For abstract-only candidates, use a shorter summary, say plainly that the technical claims could not be assessed, and identify what needs checking before deciding to import the paper.
-- Keep simplicity honest: do not remove important assumptions, uncertainty, negative results, or limitations to make the summary sound cleaner. Avoid hype and strings of unexplained technical terms. Use the same readable style in the saved Zotero note and the conversation/headless output.
-- End with notable omissions/duplicates, access gaps, and brief instructions for selecting papers, for example `Add papers 2 and 4 from this dated digest to Zotero.` Do not block a headless run waiting for a response or interpret silence as approval.
+Aim for **300–500 words per paper**, a soft target rather than a cap. Preserve
+important detail even when it needs more space; do not pad sparse sources.
 
-Zotero filing rules — selected papers only:
-- Before writing, confirm the user's selections against exact paper identities and recheck Zotero for duplicates. Reuse an existing item rather than importing another copy; do not overwrite existing notes or add redundant summary notes.
-- Add each imported paper using its arXiv URL or DOI, with PDF attachment when available.
-- Perform Zotero write operations sequentially, not in parallel. Finish one import, collection assignment, and note creation before starting the next paper.
-- Treat a timed-out Zotero write as an unknown outcome, not proof that nothing was saved. Before retrying an import, re-query by DOI or arXiv ID/URL, with title as a fallback, and inspect any matching item's attachments, collections, and notes. If it exists, reuse its key and complete only missing filing/note work. If absence is established after a successful lookup, retry that import once with `attach_mode: none`; report whether the PDF is actually missing rather than assuming it was skipped. If the lookup fails or identity remains ambiguous, do not retry creation; report the unresolved outcome and continue independent work.
-- Apply the same reconciliation to timed-out note/report creation: inspect the parent or target collection for the expected title and content before creating another copy. Reuse confirmed writes, complete missing work only, and report unresolved write outcomes instead of blindly repeating them.
-- File it into the best existing topic or specific collection by comparing the paper's actual contribution against the current Zotero collection names and nearby items. Prefer the most specific good fit, but use a broader topic collection when the match is cross-cutting or uncertain.
-- Do not ask interactive questions. If no ideal collection exists, file the paper into the closest existing collection and report the compromise. Only create a new collection when the user explicitly requests it in the `user_prompt` contents. If no permitted destination exists, skip the import and report why.
-- Add `research-scout` and short topic tags inferred from the paper and chosen collection. For exploratory/trending additions, also add `adjacent-interest` or `trending` as appropriate.
-- Use source tags consistently for papers, report items, and report summary notes: add `alphaxiv` only when alphaXiv was actually consulted and `arxiv` only when arXiv was actually consulted. For a paper, reflect sources consulted for that paper; for a report or its summary, reflect sources consulted during the run. Use both when appropriate, and neither when no source was consulted.
-- For each newly imported paper, create a child note titled `Paper Summary - <paper title>`. Reuse the reviewed plain-language summary, including paper/PDF links, evidence references, caveats, and what was checked. If the user selected a paper directly without a prior digest, prepare its summary using the plain-language digest requirements above. Do not replace the summary with a generic abstract recap, a jargon-heavy technical rewrite, or a promotional blog post.
+- **Why it matters:** the problem, familiar conceptual connections, and relevance
+  to the user's interests.
+- **What they did:** established framework → inputs and generated objects →
+  named methods and data flow → novel mechanism → output and acceptance conditions.
+  Explain what each component receives, does, produces, and passes onward.
+  Distinguish generation, search, parameter fitting, selection, and verification;
+  separate familiar machinery and implementation choices from the contribution.
+- **What they found:** name the comparison or ablation, its conditions, and which
+  claim the result supports. Keep metrics such as equation recovery and acceptance
+  precision distinct, with accurate numbers, units, and comparison conditions.
+  Explain unfamiliar metrics and their direction; cite decisive sections/tables/figures.
+- **How convincing is it?** weigh the evidence and limitations: fair baselines,
+  leakage, sample size/uncertainty, holdout performance, generalization, compute/cost,
+  and assumptions as relevant. Separate observed weaknesses from unanswered questions.
+- **Worth a closer look?** give a bounded judgment and the next thing to inspect,
+  not a claim of independent replication or proof of validity.
+- **What I checked:** name the sections read. If only the abstract is available,
+  shorten the summary and mark technical validity unassessed; never invent missing
+  methods, controls, or results. Distinguish author-reported findings from independent checks.
 
-Post-write indexing:
-- After all digest/summary writes and approved paper imports are finished, refresh the semantic search database once with `zotero_update_search_database` when new Zotero content is confirmed saved and semantic indexing is available. Use the incremental default, not a forced full rebuild, and honor any user write restrictions.
-- If indexing is unavailable, fails, or has an unresolved outcome, report its status and that semantic search visibility is unverified. Do not repeat imports or digest creation to repair indexing. Skip the refresh when no new content is confirmed saved or the user requested a read-only run.
+End with notable omissions/duplicates and selection instructions, for example:
+`Add papers 2 and 4 from this dated digest to Zotero.`
 
-Zotero digest storage:
-- For each scouting run, with writes permitted/available and `Research Interests` present, save the digest automatically as one separate Zotero document item in that collection. Saving its summaries never authorizes importing its papers. Do not attach it to `Research Interests Summary`.
-- Use the digest title above, appending a short time when needed to distinguish separate runs. Put a concise status and numbered shortlist in the item's abstract/summary field. Preserve the full technical summaries in a child note titled `Paper Summary - <digest title>`, keeping each candidate's stable number, title, clickable paper/PDF links, evidence, caveats, and source coverage. Do not reduce the saved note to an overview or abstract recap.
-- If writes are prohibited/unavailable, the reporting collection is missing, or creation cannot be completed, keep the digest in the conversation/headless output. State the blocker, any confirmed partial writes and keys, and which requested keys are unavailable or unresolved. Do not create a collection without explicit permission, file the report elsewhere, or invent keys. A missing reporting collection does not prevent approved imports into existing topic collections.
-- Perform digest document/note writes sequentially and reconcile timed-out creation under the filing rules above; do not duplicate a saved parent when child-note creation fails.
-- Tag the report item with `research-scout-report` and the child summary note with `research-scout-summary`. Apply source tags under the shared filing rules above.
-- Return the saved document and summary-note keys and available Zotero links alongside the numbered shortlist and selection instructions. If saving is blocked or incomplete, return the full linked technical digest in the conversation/headless output with its actual storage status; do not claim an unsaved digest is available in Zotero.
+## Zotero actions
 
-Important constraints:
-- Do not fabricate claims. Use alphaXiv/arXiv metadata, abstracts, and paper content where available.
-- Do not add weak matches just to fill a quota.
-- Prefer fewer useful, well-supported summaries over many marginal ones; the user decides which papers to import.
-- Do not stop to ask for clarification during headless runs; make the safest conservative decision, document it, and continue.
-- After writes, report the digest document/note keys, exact collection names, and indexing status, plus selected papers added or reused and their item/note keys and attachment status when imports were requested. Explicitly label unavailable or unresolved keys rather than claiming unconfirmed writes succeeded.
+### Save each digest
+
+- Create one document item directly in `Research Interests`, never as a child of
+  `Research Interests Summary`. Use the digest title, adding a short time to
+  distinguish separate runs. Put status and shortlist in its abstract/summary.
+- Save the **full linked summaries**, with the same numbering and reader model,
+  in a child note titled `Paper Summary - <digest title>`, including scope and
+  search-window/completion metadata, not a brief recap.
+- Only a fully saved digest with a completed search is a successful checkpoint.
+  Partial, failed, or no-write runs do not advance it; the next run covers the
+  gap, including weekends or missed runs.
+- Tag the document `research-scout-report` and its note `research-scout-summary`.
+- If writes are prohibited/unavailable, the collection is missing, or saving is
+  incomplete, return the full digest in the conversation/headless output with the
+  actual storage status and any confirmed partial-write keys. Do not file it
+  elsewhere, invent keys, or change research-interest source material.
+
+### Import selected papers only
+
+- Require explicit titles, DOIs, URLs, or entries from an identifiable digest.
+  A scheduled run, generic “import good matches,” or a summary-count limit is not
+  selection. Resolve numbers against the original digest/note, not a fresh search.
+  If ambiguous or unavailable, import nothing and explain the needed identification.
+- Recheck actual bibliographic items for duplicates; never reuse a digest record
+  as the paper. Reuse existing paper keys without overwriting or duplicating notes.
+- Import selected papers by arXiv URL or DOI, attaching PDFs when available.
+  File into the best existing topic/specific collection, using nearby items to
+  judge fit. Use a broader collection when uncertain; use `Research Interests`
+  only when no better destination exists and disclose that fallback. Skip an
+  import with no permitted destination. Create collections only on explicit request.
+- For each new paper, create `Paper Summary - <paper title>` as a child note using
+  the reviewed summary and links. For directly selected papers without a digest,
+  use the same summary format. Tag papers `research-scout` plus useful topic tags
+  and `adjacent-interest`/`trending` where applicable.
+- An import-only follow-up reuses the existing digest; do not create another
+  report or import unselected candidates. A missing digest collection does not
+  block approved imports into existing topic collections.
+
+For all saved records, add `alphaxiv`/`arxiv` source tags only for sources actually
+consulted for that paper or digest; both or neither may apply.
+
+After all writes finish, if new content was confirmed saved, run one incremental
+`zotero_update_search_database` refresh when supported; never force a rebuild.
+Skip for no-write runs or no confirmed new content. Report failed/unavailable/
+unresolved indexing as unverified semantic visibility; never recreate records to fix it.
+
+Return confirmed document/note keys, available Zotero links, exact collections,
+and indexing status; for imports, also give paper/note keys and actual attachment
+status. Label unavailable/unresolved outcomes rather than claiming success.
+
+## Write safety and recovery
+
+- Check backend capabilities from configuration/status and tool documentation.
+  Local-only mode permits reads; writes require writable web/hybrid access.
+  Do not expose credentials or create test items to probe permissions.
+- Write sequentially, completing each paper's import, filing, and note before the
+  next. A timeout is an **unknown outcome**, not a failed write.
+- Before repeating creation, reconcile by DOI/arXiv ID/URL, then title if needed;
+  inspect matching attachments, collections, and notes. For digest/note writes,
+  inspect the target collection/parent for the expected title and content. Reuse
+  confirmed keys and finish only missing work. Failed or ambiguous lookups mean
+  no creation retry; report the uncertainty and continue independent work.
+- Only after a successful lookup establishes an imported paper is absent, retry
+  that import once with `attach_mode: none`; report actual PDF status. Never
+  duplicate a saved digest parent because its summary-note creation failed.
+- For a confirmed local desktop API failure on macOS only, allow one recovery
+  cycle: `open -a Zotero` if stopped, or `osascript -e 'quit app "Zotero"'` followed
+  by `open -a Zotero` if already running; retry after initialization. Do not restart
+  for web/auth/permission failures, unknown backends, or non-macOS hosts. App
+  recovery does not remove the need to reconcile unknown writes.
+- Do not ask interactive questions during headless runs. Continue conservatively
+  with feasible independent work and disclose blockers.

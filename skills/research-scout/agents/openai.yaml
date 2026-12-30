@@ -1,7 +1,7 @@
 interface:
   display_name: "Research Scout"
-  short_description: "Plain-language Zotero digests; you select the papers"
-  default_prompt: "Use $research-scout to save a linked, plain-language digest of recent papers matching my Zotero research interests in Zotero. Explain what the researchers did, what they found, and how convincing it is, using simple terms and explaining unavoidable jargon. Save the summaries automatically, but import the papers themselves only after I explicitly select them."
+  short_description: "Technical Zotero digests; you select the papers"
+  default_prompt: "Use $research-scout to save linked, conceptually accessible and technically specific digests of recent papers matching my Zotero research interests in Zotero. Follow the skill's reader model for methods, data flow, contributions, and evidence. Save the summaries automatically, but import the papers themselves only after I explicitly select them."
 
 dependencies:
   tools:

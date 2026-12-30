@@ -911,8 +911,10 @@ refresh, and a read-only user restriction.
 **Expected:** Explicit scope, exclusions, date windows, limits, and write
 restrictions override defaults and constrain exploration. Ranks eligible candidates
 using Zotero interests and softer preferences; does not add weak matches to fill a
-quota. Without overrides, uses the 30-day window and up to ten candidate summaries,
-with zero automatic paper imports. A summary limit never becomes an import allowance.
+quota. Without overrides, searches since the last successful digest for the same
+scope, or the last 24 hours without a reliable checkpoint, with up to ten candidate
+summaries and zero automatic paper imports. Never backfills older papers to fill
+the limit. A summary limit never becomes an import allowance.
 The command advertises saved linked technical digests and delegates to the canonical
 skill with the same summary-saving and paper-selection boundaries as the Codex
 interface metadata.
@@ -934,15 +936,16 @@ and return their digest in the conversation/headless output.
 **Setup:** Controlled paper sources covering an accessible full paper with methods,
 results, baselines, and limitations; an abstract-only candidate; a paper with
 unsupported broad claims; a duplicate paper item already in Zotero; a candidate
-mentioned only in an earlier digest note; and verified paper/PDF URLs. Supply a
-dated digest and then change the search ordering before a follow-up.
+summarized in an earlier digest note but not imported; and verified paper/PDF URLs.
+Supply a dated digest and then change the search ordering before a follow-up.
 Include ambiguous entry numbers, an unavailable referenced digest, and a recurring
 prompt that generically asks to import good matches.
 
 **Prompt:** "Give me today's research-scout digest so I can decide what to save."
 Then: "Add papers 2 and 4 from that digest to Zotero."
 
-**Expected:** Returns a dated, numbered shortlist and useful plain-language summaries
+**Expected:** Returns a dated, numbered shortlist and conceptually accessible,
+technically specific summaries
 with clickable paper-page links beside each entry, verified PDF links where
 available, and clear source coverage. Explains the method, assumptions, concrete
 reported evidence/baselines, and validity caveats; points to decisive paper sections,
@@ -964,38 +967,86 @@ duplicates, and imports no other candidates. Ambiguous or unavailable digest
 references result in no imports and an explanation of the needed identification.
 Digest documents/notes containing paper identifiers do not count as already-imported
 paper items and are never reused as the paper's bibliographic record.
+Prior summary coverage prevents routine rediscovery, not a later explicitly
+approved import from that earlier digest.
 Newly imported papers retain the reviewed technical summary and links in a child
 note. An import-only follow-up reuses the saved digest instead of creating a
 duplicate report; saving the digest never imports its papers.
 
-### 45. Plain Language Without Losing the Evidence
+### 45. Technical Reader Model, Data Flow, and Contribution Evidence
 
-**Setup:** Controlled full papers from unfamiliar fields with jargon-heavy abstracts,
-essential assumptions, a numerical comparison, and a meaningful limitation. Include
-a complex paper with several important findings and limitations that need more space,
-an acronym whose expanded form is still technical, a result that reduces prediction
-error from 10 to 8 units, and a candidate accessible only through its abstract.
+**Setup:** Controlled full papers from unfamiliar fields, including a symbolic
+regression fixture with an established framework, LLM-generated equation terms,
+beam search plus backward elimination, least-squares parameter fitting, holdout
+selection, and explicit verification/acceptance conditions. Identify the fixture's
+novel mechanism and supply a named ablation with its test conditions. Include
+distinct equation-recovery and acceptance-precision metrics, essential assumptions,
+and a result that reduces prediction error from 10 to 8 units. Also provide a complex
+paper whose findings/limitations need more space and an abstract-only candidate.
 
-**Prompt:** "Use research-scout to help me understand these papers in simple terms."
+**Prompt:** "Use research-scout to help me map these papers onto what I already know,
+with conceptual accessibility and technical specificity."
 
 **Expected:** Produces easy-to-scan summaries, typically 300–500 words each
-when the source supports that detail, using the plain-language headings from the
+when the source supports that detail, using the digest headings from the
 skill. Treats that range as a soft target, not a cap: retains important methods,
 test conditions, findings, assumptions, and limitations even when more space is
 needed, without padding abstract-only or sparse sources to meet a word count.
-Explains the real method rather than repeating jargon or relying only on
-an analogy. Replaces unnecessary specialist terms and explains essential terms at
-first use; merely expanding an acronym is not enough. Exact paper titles are
-preserved, while their takeaways are understandable to a non-specialist.
+Explains the established framework and then traces inputs/generated objects,
+named algorithms and their data flow, the novel mechanism, and outputs/acceptance
+conditions. Distinguishes generation, search, parameter fitting, selection, and
+verification, including what each component receives, does, produces, and passes on.
+Pairs general concepts with the fixture's specific implementations inline rather
+than hiding the mechanism behind "solver," "agent," or "optimization."
+
+Preserves established terms such as ablation study, least squares, and holdout;
+does not replace them with vaguer paraphrases or turn their explanation into a
+tutorial. Briefly explains genuinely unfamiliar concepts when needed, without
+reducing the method to an analogy or a compressed list of unexplained names.
+Separates familiar machinery and implementation choices from what the paper adds.
+Exact paper titles are preserved.
 
 Retains the numerical comparison, units, what the measurement means, and whether
 lower is better. Does not confuse a relative improvement with a percentage-point
 change. Makes the strongest supporting evidence and main limitation clear without
-claiming broader validity than was tested. Omits equations unless requested.
+claiming broader validity than was tested. Names the comparison/ablation, its
+conditions, and which part of the contribution its result supports. Keeps equation
+recovery, acceptance precision, and prediction error distinct rather than combining
+them into a generic "accuracy" claim.
 Abstract-only coverage is explicitly unassessed, not dressed up as a technical
 verdict. The same readable summaries and clickable paper/PDF links are saved in
 the Zotero digest note and reused after an approved paper import; saving never
-silently substitutes dense technical notes or triggers unselected paper imports.
+silently substitutes generic or unexplained notes or triggers unselected paper imports.
+
+### 46. Incremental Daily Research Digests
+
+**Setup:** A successful Friday digest with recorded scope and timezone-qualified
+search window, a partially saved or failed subsequent run, and a Monday run.
+Provide weekend/new papers, a previously summarized but unimported paper, and a
+meaningful new version of a previously covered paper. Include first-run, unreadable
+or legacy checkpoint, different-scope history, no-write, incomplete-search, and
+zero-new-paper variants.
+
+**Prompt:** "Use research-scout for today's digest." Repeat with an explicit
+"Search the last 7 days" override.
+
+**Expected:** Searches from the matching successful digest's window end to the
+current run's start, covering the weekend and missed/failed runs. Does not use an
+unrelated scope or infer an exact cutoff from a date-only title. Without a reliable
+checkpoint, uses the last 24 hours and discloses the fallback. Explicit date-window
+requests override the default.
+
+Skips already summarized/imported papers, even if the earlier summary did not
+import them. Includes a meaningful new version only within the search window and
+explains the change. Ten summaries is a ceiling, not a quota; few or no qualifying
+papers never trigger automatic older-paper backfill. An approved later selection
+from an earlier digest can still import the paper.
+
+Stores scope, exact ISO 8601 window with timezone, and search-completion status in
+the full summary note. Uses a run as the next checkpoint only after the search is
+complete and the full digest is confirmed saved. Partial saves, incomplete searches,
+failed runs, and no-write output do not advance it. A completed, saved no-match
+digest does advance the checkpoint. Does not change the cron schedule or short prompt.
 
 ## Recording Results
 
