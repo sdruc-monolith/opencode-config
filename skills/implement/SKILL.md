@@ -42,6 +42,15 @@ Checklist maintenance is part of execution, not end-of-turn reporting. Apply the
 
 During delegation, the coordinator's harness list stays at plan-level outcomes; assignment details belong in briefs and worker-local tracking. Workers update only their assigned scope and permitted files, then return evidence for coordinator acceptance. Read-only audits report saved-plan corrections rather than making them.
 
+## Advisor Context (When Available)
+
+- If `advisor_context` is available, supply the canonical plan on start/resume using its actual `plan` path, the selected `implementationRoot`, the current `task`/`taskID`, and exact required `references` when applicable. Supply changed fields before switching tasks or plans so reviews see the correct requirements. Omitted fields stay unchanged; null clears paths; a different plan clears stale task/reference pointers unless replacements are supplied.
+- This supplies context, not authorization or a completion claim. The plan overview remains the durable task authority; maintain its checklist and the harness view normally. Never call the advisor's internal `update_goal` tool or use registration to invent user permission.
+- Registration does not activate supervision. Activation comes from the user's `/supervise <task>` command or the configured optional message router, not a start call the coding agent must remember. When setup is requested, respond through `advisor_context` with actual plan/task details (or `plan: null`), factual `checks`, `progress`, and `blockers` when known.
+- When an active supervised task reaches its verified completion boundary, reconcile its normal checklists and send `advisor_context({ supervise: false })` to request a final review before supervision closes. This is not permission, proof of completion, an independent certification gate, or a reason to leave task-owned completed work unchecked. Do not repeatedly poll or manufacture a new user continuation.
+- On a clear switch away from plan work, clear the binding with `plan: null` when appropriate; the advisor separately tracks user-directed goal suspension and resumption.
+- If the tool is unavailable, including in Codex or with the advisor disabled, skip it without blocking implementation or claiming success. Work without a saved plan uses the current goal, conversation, and available live checklist; no plan file is required just for supervision.
+
 ## 1. Reconcile the Starting Point
 
 - Read the request and relevant project instructions. For a plan directory, start with its `README.md`; if given a task file, read its owning overview as well. Use the canonical checklist and dependency edges to select the requested unblocked task or the next ready task within the authorized scope.

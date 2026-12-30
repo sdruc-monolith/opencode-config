@@ -24,6 +24,28 @@ def file_contents(directory: Path) -> dict[Path, bytes]:
 
 
 class SkillValidationTests(unittest.TestCase):
+    def test_supervision_activation_is_not_a_mandatory_agent_start_call(self) -> None:
+        for name in ("plan", "implement"):
+            with self.subTest(skill=name):
+                content = (ROOT / "skills" / name / "SKILL.md").read_text()
+                self.assertIn("does not activate supervision", content)
+                self.assertIn("/supervise", content)
+                self.assertIn("plan: null", content)
+                self.assertIn("checks", content)
+        content = (ROOT / "skills/implement/SKILL.md").read_text()
+        self.assertIn("supervise: false", content)
+        self.assertIn("final review", content)
+
+    def test_advisor_registration_is_conditional_context_not_authorization(self) -> None:
+        for name in ("plan", "implement"):
+            with self.subTest(skill=name):
+                content = (ROOT / "skills" / name / "SKILL.md").read_text()
+                self.assertIn("advisor_context", content)
+                self.assertIn("tool is unavailable", content)
+                self.assertIn("update_goal", content)
+                self.assertIn("implementationRoot", content)
+                self.assertIn("authorization", content)
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory(prefix="canonical-skills-")
         self.addCleanup(temporary.cleanup)

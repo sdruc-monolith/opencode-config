@@ -13,7 +13,8 @@ loop. `watchdogModel` overrides only the watchdog, and `consult.model` overrides
 only consultation. Explicit models without `#variant` use the model default.
 The legacy `model` and `variant` aliases remain watchdog-only.
 
-All requests go through OpenCode's `ctx.experimental.generate.text`, using its
+All requests prefer OpenCode's `ctx.generate.text`, with a checked experimental
+compatibility path, using its
 provider routing and stored authentication. There is no localhost or DeepSeek
 fallback. Advisor-level `provider` credentials are rejected; configure providers
 in OpenCode. Missing selections and unavailable providers report unavailable
@@ -29,6 +30,34 @@ an already-running provider request.
 
 The patch also isolates the upstream circuit-breaker test's instruction writer
 so tests do not run CLI commands against live sessions.
+
+`supervision-context.patch` extends that same reviewer with:
+
+- Checked host transport in `src/host/`, versioned durable goal/control state,
+  independent incremental input/work positions, and one builder in `src/context/`.
+- Advisor-only `update_goal`, `read_message`, and narrow `read_plan`; primary
+  `advisor_context`, read-only `advisor_status`, and shared `consult_advisor`.
+  The primary agent cannot directly edit the advisor's interpreted goal.
+- Source-validated code/constraint/progress findings, actual installed workflow
+  contracts, current plan/task references, and retained pre-edit requirements.
+- Serialized per-session reviews, stale-result rejection, immediate Stop pause,
+  non-duplicating user continuation, bounded recovery, and durable wake limits.
+
+The scope, pause, coverage, limitations, and disabled default are documented in
+the [repository README](../../README.md#advisor-goal-plan-and-control) and the
+patched package README. Upstream's older goal/window/provider examples there
+are superseded by its local-patch sections. No new dependency, external service,
+provider credentials, or assignment-aware child supervisor is added.
+
+`activation-routing.patch` is the third source-only layer. It adds inactive
+session defaults with read-only schema migration, a toggleable independently
+configured native message router, native `/supervise` normal-prompt forwarding,
+one-time primary context setup, declarative `advisor_context` reports, and
+review-before-closure lifecycle. It gates before full context/model preparation,
+not through edit/shell heuristics or a mandatory coding-agent start call.
+Router-off inactive chat makes zero generation calls; router-on costs one
+decision per inactive delivered user input. Both earlier patches and the pin
+remain unchanged. Only the normal installer-generated tree is retained.
 
 ## Installation
 
@@ -59,11 +88,26 @@ generated plugin code and dependencies are never put inside it.
    working location before running `./install.sh` again. The installer refuses
    to discard local edits or unpublished commits. It never resets or cleans
    your checkout automatically.
-6. Run `./install.sh` twice and run the advisor tests in the resulting build.
+6. Reconstruct and verify twice without changing live configuration:
+
+   ```sh
+   python3 -B scripts/prepare_advisor.py --root .
+   npm --prefix ../../external/opencode-advisor run typecheck
+   npm --prefix ../../external/opencode-advisor test
+   ```
+
+   Repeat these commands, then run
+   `python3 -B -m unittest discover -s scripts -p 'test_*.py'`,
+   `python3 -B scripts/check_skills.py`, and `git diff --check`.
+   Run `./install.sh` only when runtime configuration installation is intended.
 
 Do not capture generated `dist/` changes or dependency directories in source-only
 patches. If a change needs dependency updates, include both `package.json` and
 `package-lock.json` in the patch.
+
+The local `.gitattributes` permits the required space on empty unified-diff
+context lines. Check whitespace in the reconstructed source itself with
+`git -C ../../external/opencode-advisor diff --cached --check -- src README.md`.
 
 ## Update upstream
 

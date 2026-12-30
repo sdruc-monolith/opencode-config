@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 from pathlib import Path
 import subprocess
@@ -31,7 +32,10 @@ class InstallationOptionTests(unittest.TestCase):
             "opencode-todolist",
             {
                 "package": str(self.advisor),
-                "options": {"enabled": False},
+                "options": {
+                    "enabled": True,
+                    "activation": {"auto": {"enabled": True, "model": "openai/gpt-6-luna"}},
+                },
             },
         ]
         self.opencode_home = self.base / "opencode"
@@ -247,6 +251,46 @@ class InstallationOptionTests(unittest.TestCase):
             },
             "-disabled.plugin",
         ])
+
+    def test_disabled_advisor_survives_ordered_patch_rebuilds(self) -> None:
+        source_config_path = self.source / "opencode.base.jsonc"
+        source_config = json.loads(source_config_path.read_text())
+        advisor = next(
+            entry for entry in source_config["plugins"]
+            if isinstance(entry, dict) and "opencode-advisor" in entry.get("package", "")
+        )
+        advisor["options"]["enabled"] = False
+        advisor["options"]["activation"]["auto"]["enabled"] = False
+        source_config_path.write_text(json.dumps(source_config))
+        self.expected_plugins[1]["options"]["enabled"] = False
+        self.expected_plugins[1]["options"]["activation"]["auto"]["enabled"] = False
+        patches = self.source / "patches/opencode-advisor"
+        manifest = patches / "source.json"
+        definition = json.loads(manifest.read_text())
+        series = [
+            ("session-model.patch", "upstream", "session-model"),
+            ("supervision.patch", "session-model", "goal-aware"),
+            ("activation.patch", "goal-aware", "scoped"),
+        ]
+        for name, before, after in series:
+            (patches / name).write_text("".join(difflib.unified_diff(
+                [f"export const message = '{before}';\n"],
+                [f"export const message = '{after}';\n"],
+                fromfile="a/src/index.js", tofile="b/src/index.js",
+            )))
+        definition["patches"] = [name for name, _, _ in series]
+        manifest.write_text(json.dumps(definition))
+        source_config = (self.source / "opencode.base.jsonc").read_bytes()
+        for _ in range(2):
+            config = self.assert_installed()
+            self.assertEqual(config["plugins"], self.expected_plugins)
+            self.assertEqual(
+                (self.advisor / "dist/index.js").read_text(),
+                "export const message = 'scoped';\n",
+            )
+            self.assertEqual((self.source / "opencode.base.jsonc").read_bytes(), source_config)
+            self.assertFalse((self.source / "external").exists())
+            self.assertFalse((self.source / "data").exists())
 
     def test_install_does_not_write_bytecode_into_checkout(self) -> None:
         self.environment.pop("PYTHONDONTWRITEBYTECODE", None)

@@ -5,7 +5,13 @@
     {
       "package": "../../external/opencode-advisor",
       "options": {
-        "enabled": false
+        "enabled": true,
+        "activation": {
+          "auto": {
+            "enabled": true,
+            "model": "openai/gpt-6-luna"
+          }
+        }
       }
     }
   ],

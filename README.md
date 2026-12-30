@@ -154,7 +154,8 @@ GitHub fork or submodule.
 [Its tracked source manifest](patches/opencode-advisor/source.json) pins upstream
 commit `9c1c24f8c7f01497e1ced32bbcda939f11e4e93f` and lists local patches in
 application order. Its first patch adds session-model inheritance and native
-OpenCode generation.
+OpenCode generation. The second adds durable goal/plan context and incremental
+supervision using the same reviewer.
 
 Every `./install.sh`:
 
@@ -189,6 +190,117 @@ upstream's tests automatically; run `npm --prefix ../../external/opencode-adviso
 when changing its patches or pin. Installer tests use a local Git fixture and
 fake npm, so they do not download dependencies or contact a model backend.
 
+### Advisor goal, plan, and control
+
+**Supervision starts inactive**, even when the plugin is loaded. There are two
+activation paths:
+
+- **Explicit:** `/supervise implement plan 34` sends `implement plan 34` to the
+  normal coding agent in the same session/model and activates supervision on
+  delivery. Attachments and queue/steer behavior are preserved. No synthetic
+  duplicate, new supervising session, or remembered start-tool call is required.
+- **Optional automatic routing:** the plugin default is off; this repository
+  explicitly enables it. Its independently configured model decides whether the
+  current inactive-session user message needs supervision. Active scopes bypass
+  routing. This is a routing decision, not authorization or a goal update.
+
+Example plugin options matching the enabled repository configuration:
+
+```json
+{
+  "enabled": true,
+  "activation": {
+    "auto": {
+      "enabled": true,
+      "model": "openai/gpt-6-luna",
+      "timeoutMs": 1500,
+      "maxInputChars": 8000
+    }
+  }
+}
+```
+
+The repository selects `openai/gpt-6-luna` for `activation.auto.model`. Override
+it with your selected `provider/model#variant` if needed; there is no fallback
+to an expensive session/watchdog selection. Routing is explicitly enabled here.
+`activation.auto.systemPrompt` customizes routing.
+Timeout must be 100–10000 ms; input budget at most 60000 characters. Malformed,
+oversized, missing-config, timed-out, or stale decisions bypass with a status
+reason, without blocking the coding agent or automatically retrying.
+
+With routing **off**, inactive chat makes **zero extra model calls**. With it
+**on**, each inactive delivered user message may make one routing request, even
+for casual chat, but no full advisor review unless selected. No file-edit or
+shell-command heuristics activate supervision.
+
+After activation, one primary-context setup instruction asks the coding agent
+for real plan/task paths or explicit no-plan, checks, progress, and blockers
+through `advisor_context`. No separate advisor call is spent asking predictable
+setup questions. If the agent omits the handoff, status reports waiting/incomplete
+context and background review waits rather than pretending to cover the task.
+
+When enabled, each main-session review receives the saved goal and constraints,
+the attached plan/current task (read from the actual files), the installed
+plan/implement skill contracts, and public activity since its last successful
+work review. This replaces the original-first-prompt and recent-message windows;
+there is no rolling summary or separate goal-updater agent.
+
+- The advisor's internal `update_goal` records its interpretation of delivered
+  user input, with source references. New corrections replace conflicting
+  constraints; unaffected constraints survive. Side questions keep the task;
+  task switches can suspend its goal/plan. This never creates user permission.
+- Primary `advisor_context` attaches, updates, or detaches plan/task paths.
+  The shared plan/implement skills call it only when available. Registration
+  neither authorizes implementation nor changes task status.
+  New callers supply fields directly: omitted fields are retained, null clears
+  paths, and changing plans clears stale task/references unless replacements
+  are supplied. `checks`, `progress`, and `blockers` are factual agent reports,
+  not user authority. Legacy operation aliases remain compatible.
+- Primary `advisor_status` shows the interpreted goal/sources, plan/task,
+  pause, coverage positions, last result, and gaps without private reasoning
+  or complete plan snapshots.
+- `consult_advisor` uses the same context builder and never consumes the
+  background work cursor. `consult.includeContextMessages` is deprecated and
+  ignored.
+
+Before finishing an active supervised task, `advisor_context({supervise:false})`
+requests a final review. A clean complete review closes supervision; findings or
+unavailable evidence leave it active. A user cancellation or a switch away from
+the implementation scope also returns it to inactive. Explicit consultation
+does not itself activate supervision.
+
+**Stop latches pause immediately.** Natural-language pause/resume is interpreted
+through the same goal tool. Paused sessions may answer questions and update
+future requirements, but the advisor cannot wake them. After Stop, a user
+"continue" resumes OpenCode normally; the advisor clears its latch without a
+duplicate continuation. New input/control invalidates stale advice and removes
+advisor-owned pending instructions where supported. Queued/cancelled input is
+not treated as delivered user intent.
+
+Goal, pause, independent processed-input/reviewed-work positions, and wake
+limits persist in plugin-scoped versioned storage across reload/compaction.
+Unfinished message fingerprints catch results appended under unchanged IDs.
+Initial activation establishes a monitoring boundary, not a request to reopen
+old work. No cross-session memory or child-assignment supervision is included.
+Without a saved plan the reviewer uses the goal and public live checklist.
+
+Code findings require inspected excerpts; scope/progress findings require
+exact requirement and action sources. Ordinary concerns stay non-waking. Only
+verified urgent findings or a proven premature stop with actual remaining,
+authorized work can be wake candidates, at most once per genuine user turn.
+Pause, active execution, pending input/questions/permissions, runtime failures,
+incomplete context, or the breaker suppress waking.
+
+History scans and context are bounded, not silently treated as complete:
+up to 200 pages of 100 messages per scan, 32 plan references, 128 KB per plan
+file, and a default 240,000-character assembled-context budget. Missing or
+oversized sources and model/storage/delivery failures report partial/unavailable
+coverage, never all-clear; work checkpoints advance only after a successful
+complete review. One automatic retry is allowed per failed watchdog generation;
+router decisions do not automatically retry.
+Language interpretation remains fallible, and asynchronous advice is **not**
+a pre-action safety boundary.
+
 ### Advisor models
 
 When enabled, **both watchdog and consultation inherit the current session's
@@ -196,9 +308,11 @@ provider, model, and variant**, independently. No per-role model options are
 required. Model switches affect subsequent reviews and consultations;
 one in-flight review keeps its original model for its bounded tool loop.
 
-The advisor is currently turned off through `"options": {"enabled": false}` in
-`opencode.base.jsonc`. Both the watchdog and consultation stay off until that
-master switch is removed or set to `true`, followed by `./install.sh`.
+The advisor and automatic router are enabled in `opencode.base.jsonc`, with
+`openai/gpt-6-luna` selected for routing. Set `options.enabled` to `false` to
+disable all advisor tools, `/supervise`, watchdog and consultation. Set only
+`activation.auto.enabled` to `false` to keep explicit `/supervise` activation
+without paying for routing ordinary messages.
 
 To enable it with explicit overrides, use this entry under `plugins` in
 `opencode.base.jsonc`:
@@ -221,9 +335,10 @@ role. An explicit model without `#variant` uses that model's default variant;
 it does not borrow the session's variant. `advisor.json` is still supported,
 with plugin options taking precedence. Run `./install.sh` after changing options.
 
-The patch uses OpenCode's experimental standalone generation API and its stored
-provider authentication, not a separate endpoint or API key. It requires an
-OpenCode build exposing `ctx.experimental.generate.text`. There is no fallback
+The patch prefers OpenCode's native `ctx.generate.text`, with a checked
+`ctx.experimental.generate.text` compatibility path, and stored provider
+authentication, not a separate endpoint or API key. History/control operations
+use checked native methods or authenticated `opencode api`. There is no fallback
 to DeepSeek or localhost. Missing selection, generation API, or provider access
 makes the advisor unavailable without changing the primary session's model.
 

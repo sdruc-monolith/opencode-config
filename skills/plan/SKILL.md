@@ -36,6 +36,14 @@ The directory and template rules below apply only when a saved plan is justified
 
 `README.md` owns persistent task status and dependency edges. Task files own detailed instructions and acceptance; shared designs own cross-task contracts. The harness checklist is a live view mapped to these tasks, not another durable plan; avoid independent status lists in task/history/handoff files. Follow the [progress tracking contract](../implement/SKILL.md#progress-tracking-contract) within the current role and permissions. Brief reminders of critical invariants may point to their authoritative definition.
 
+## Advisor Context (When Available)
+
+- If `advisor_context` is available, register a saved plan after creating or selecting its canonical overview. Supply the actual `plan` path, the selected `implementationRoot`, and the current `task`/`taskID` and exact required `references` when applicable. Update by supplying changed fields: omitted fields stay unchanged, null clears a path, and changing plans clears stale task/reference pointers unless replacements are supplied.
+- Registration provides review context only. It does not authorize implementation, change the user's goal, or transfer ownership of plan/checklist updates to the advisor.
+- Keep plans optional: without a saved plan, the advisor uses the conversation, its saved goal, and available live checklist records. Never create plan files merely to satisfy the advisor.
+- Registration does not activate supervision. Only the user's `/supervise <task>` command or configured optional message router does that. If setup is requested, reply with actual context through `advisor_context`, using `plan: null` for no saved plan and factual `checks`, `progress`, and `blockers` when known. These reports are not user authority.
+- If the tool is unavailable, including in Codex or with the advisor disabled, skip registration and continue normally. Do not claim a registration succeeded. Do not call the advisor's internal `update_goal` tool; the advisor owns its interpretation of user intent.
+
 ## Keep Plans Bounded and Prefer Subplans
 
 - Every plan, including each lettered subplan, must contain 1–9 concrete tasks with acceptance criteria and verification. Count investigation, integration, and completed tasks. Do not hide extra outcomes in nested checklists or combine oversized work to meet the cap; each task must fit one bounded working context.
