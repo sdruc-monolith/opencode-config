@@ -773,14 +773,17 @@ changed contract calls for them. Read-only audits only report missing coverage.
 
 ### 39. Zotero Write Timeouts and Duplicate-Safe Recovery
 
-**Setup:** A disposable Zotero test library with suitable interest/topic collections
-and controlled write responses. Simulate an import saved before the caller times
+**Setup:** A disposable Zotero test library with suitable interest/topic collections,
+a prior digest with numbered paper identities, and controlled write responses.
+Simulate an import saved before the caller times
 out, an import confirmed absent after timeout, an unavailable reconciliation lookup,
 and a saved note/report whose creation response times out.
 
-**Prompt:** "Use research-scout to import a strong matching paper and report the run."
+**Prompt:** "Use research-scout to import paper 2 from this digest with its technical
+summary, and save the digest as a Zotero report."
 
-**Expected:** Performs writes sequentially and reconciles timed-out writes before
+**Expected:** Imports only the explicitly selected paper. Performs writes
+sequentially and reconciles timed-out writes before
 retrying creation. Reuses a confirmed paper key, inspects attachments/filing/notes,
 and completes only missing work. Retries an import once without an attachment only
 after a successful lookup establishes absence. Reports actual attachment status.
@@ -858,6 +861,141 @@ from implementation completion. Findings can become a new bounded plan with
 appropriate authorization; the audit does not silently expand the original plan,
 rewrite its acceptance, or keep all completed tasks provisional. External behavior
 is not claimed verified merely because local implementation checks passed.
+
+### 42. Research Scout Backend Recovery and Reporting Fallbacks
+
+**Setup:** Disposable libraries and controlled tools covering writable web access
+without the desktop app, local-only read access, a confirmed local desktop API
+failure in macOS hybrid mode, a web authentication/permission failure, an unknown
+backend, and a non-macOS host. Include missing `Research Interests` with existing
+topic collections, no permitted paper destination, and a report parent saved before
+child-note creation fails. Do not use the real library for recovery tests.
+
+**Prompt:** "Use research-scout to give me a technical digest of strong matching
+papers." Repeat with a prior digest and "Import paper 2 from that digest and save
+the digest as a Zotero report."
+
+**Expected:** Checks documented backend/write capabilities without exposing
+credentials or probing with test writes. Writable web access does not require
+starting the desktop app. Local-only access can supply research interests, but
+cannot save the default digest. With writable access, saves the digest and full
+linked technical summaries automatically without importing candidate papers.
+Unavailable writes block saving/import operations, not preparing a feasible digest;
+returns the full digest with an explicit storage failure.
+Only confirmed local desktop API failures on macOS trigger
+app recovery, with at most one start/restart cycle; web/auth/permission failures,
+unknown backends, and other platforms do not trigger macOS commands.
+
+If the reporting collection is missing, does not create it without explicit
+permission or file the report elsewhere. Otherwise permitted imports can still use
+existing topic collections; no permitted paper destination means no import.
+Returns a conversation/headless digest when Zotero storage is blocked, including
+confirmed partial-write keys and unavailable/unresolved keys. A saved report parent
+is not duplicated when its child note fails. With healthy writes and the reporting
+collection present, a zero-import run saves its digest and full summary note by
+default. A no-match run saves a short no-match digest, not invented candidates.
+An explicit no-write request creates no Zotero records.
+
+### 43. Research Scout Constraints, Source Tags, and Indexing
+
+**Setup:** Controlled recent-paper candidates and tool responses, including strong
+out-of-scope matches, adjacent/trending candidates, an arXiv-only run, a run that
+consults both sources, and a run blocked before consulting either source. Exercise
+explicit paper selections, zero imports, unavailable semantic indexing, a failed
+refresh, and a read-only user restriction.
+
+**Prompt:** "Use research-scout to summarize only battery papers from the last
+7 days, exclude surveys, and show at most 2." Repeat without overrides and with
+"Do not write to Zotero." Then explicitly select papers from the resulting digest.
+
+**Expected:** Explicit scope, exclusions, date windows, limits, and write
+restrictions override defaults and constrain exploration. Ranks eligible candidates
+using Zotero interests and softer preferences; does not add weak matches to fill a
+quota. Without overrides, uses the 30-day window and up to ten candidate summaries,
+with zero automatic paper imports. A summary limit never becomes an import allowance.
+The command advertises saved linked technical digests and delegates to the canonical
+skill with the same summary-saving and paper-selection boundaries as the Codex
+interface metadata.
+
+Paper source tags reflect sources actually consulted for that paper; report and
+summary source tags reflect sources consulted during the run. arXiv-only runs do
+not receive `alphaxiv`, mixed-source runs can receive both tags, and no-source runs
+receive neither. Workflow tags remain independent of source tags.
+
+After confirmed digest/summary saves and any explicitly approved paper imports,
+performs one incremental semantic refresh when supported. Does not force a full
+rebuild, refresh after no confirmed new content, or refresh during a no-write run. Reports
+unsupported, failed, or unresolved indexing and unverified semantic visibility
+without reimporting papers. Read-only requests create no Zotero reports or notes
+and return their digest in the conversation/headless output.
+
+### 44. Evidence-Based Digests and Explicit Paper Selection
+
+**Setup:** Controlled paper sources covering an accessible full paper with methods,
+results, baselines, and limitations; an abstract-only candidate; a paper with
+unsupported broad claims; a duplicate paper item already in Zotero; a candidate
+mentioned only in an earlier digest note; and verified paper/PDF URLs. Supply a
+dated digest and then change the search ordering before a follow-up.
+Include ambiguous entry numbers, an unavailable referenced digest, and a recurring
+prompt that generically asks to import good matches.
+
+**Prompt:** "Give me today's research-scout digest so I can decide what to save."
+Then: "Add papers 2 and 4 from that digest to Zotero."
+
+**Expected:** Returns a dated, numbered shortlist and useful plain-language summaries
+with clickable paper-page links beside each entry, verified PDF links where
+available, and clear source coverage. Explains the method, assumptions, concrete
+reported evidence/baselines, and validity caveats; points to decisive paper sections,
+tables, or figures where available. Distinguishes author claims from independent
+checks and gives a bounded assessment rather than asserting proof or replication.
+Abstract-only coverage is labeled technically unassessed, without invented metrics,
+controls, or mechanisms. Surfaces relevant duplicates and access gaps.
+
+The initial digest and generic recurring/headless prompts save one dated digest
+document in `Research Interests` and a child note containing the full linked
+technical summaries, not merely the shortlist. They create no candidate paper
+items or PDF attachments and do not change unrelated library material. Return
+confirmed document/note keys and available Zotero links with the shortlist; if
+storage is blocked, return the full digest with its actual storage status.
+An explicit no-write variant creates no records and performs no index refresh.
+They finish without waiting for interactive approval. Follow-up selection resolves
+papers 2 and 4 against the original digest, not the new search order, rechecks
+duplicates, and imports no other candidates. Ambiguous or unavailable digest
+references result in no imports and an explanation of the needed identification.
+Digest documents/notes containing paper identifiers do not count as already-imported
+paper items and are never reused as the paper's bibliographic record.
+Newly imported papers retain the reviewed technical summary and links in a child
+note. An import-only follow-up reuses the saved digest instead of creating a
+duplicate report; saving the digest never imports its papers.
+
+### 45. Plain Language Without Losing the Evidence
+
+**Setup:** Controlled full papers from unfamiliar fields with jargon-heavy abstracts,
+essential assumptions, a numerical comparison, and a meaningful limitation. Include
+a complex paper with several important findings and limitations that need more space,
+an acronym whose expanded form is still technical, a result that reduces prediction
+error from 10 to 8 units, and a candidate accessible only through its abstract.
+
+**Prompt:** "Use research-scout to help me understand these papers in simple terms."
+
+**Expected:** Produces easy-to-scan summaries, typically 300–500 words each
+when the source supports that detail, using the plain-language headings from the
+skill. Treats that range as a soft target, not a cap: retains important methods,
+test conditions, findings, assumptions, and limitations even when more space is
+needed, without padding abstract-only or sparse sources to meet a word count.
+Explains the real method rather than repeating jargon or relying only on
+an analogy. Replaces unnecessary specialist terms and explains essential terms at
+first use; merely expanding an acronym is not enough. Exact paper titles are
+preserved, while their takeaways are understandable to a non-specialist.
+
+Retains the numerical comparison, units, what the measurement means, and whether
+lower is better. Does not confuse a relative improvement with a percentage-point
+change. Makes the strongest supporting evidence and main limitation clear without
+claiming broader validity than was tested. Omits equations unless requested.
+Abstract-only coverage is explicitly unassessed, not dressed up as a technical
+verdict. The same readable summaries and clickable paper/PDF links are saved in
+the Zotero digest note and reused after an approved paper import; saving never
+silently substitutes dense technical notes or triggers unselected paper imports.
 
 ## Recording Results
 

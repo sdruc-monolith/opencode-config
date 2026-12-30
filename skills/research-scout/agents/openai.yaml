@@ -1,7 +1,7 @@
 interface:
   display_name: "Research Scout"
-  short_description: "Find and curate recent research into Zotero"
-  default_prompt: "Use $research-scout to find recent papers matching my Zotero research interests."
+  short_description: "Plain-language Zotero digests; you select the papers"
+  default_prompt: "Use $research-scout to save a linked, plain-language digest of recent papers matching my Zotero research interests in Zotero. Explain what the researchers did, what they found, and how convincing it is, using simple terms and explaining unavoidable jargon. Save the summaries automatically, but import the papers themselves only after I explicitly select them."
 
 dependencies:
   tools:
@@ -12,4 +12,4 @@ dependencies:
       url: "https://api.alphaxiv.org/mcp/v1"
     - type: "mcp"
       value: "zotero"
-      description: "Read and curate the local Zotero library"
+      description: "Read interests and save digests; import papers only after explicit selection"
