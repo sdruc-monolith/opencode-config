@@ -271,6 +271,7 @@ class InstallationOptionTests(unittest.TestCase):
             ("session-model.patch", "upstream", "session-model"),
             ("supervision.patch", "session-model", "goal-aware"),
             ("activation.patch", "goal-aware", "scoped"),
+            ("scope.patch", "scoped", "scope-aware"),
         ]
         for name, before, after in series:
             (patches / name).write_text("".join(difflib.unified_diff(
@@ -286,7 +287,7 @@ class InstallationOptionTests(unittest.TestCase):
             self.assertEqual(config["plugins"], self.expected_plugins)
             self.assertEqual(
                 (self.advisor / "dist/index.js").read_text(),
-                "export const message = 'scoped';\n",
+                "export const message = 'scope-aware';\n",
             )
             self.assertEqual((self.source / "opencode.base.jsonc").read_bytes(), source_config)
             self.assertFalse((self.source / "external").exists())

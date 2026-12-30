@@ -1,0 +1,219 @@
+diff --git a/README.md b/README.md
+index 1724c8c..2272094 100644
+--- a/README.md
++++ b/README.md
+@@ -77,6 +77,15 @@ descriptions below. It extends the existing reviewer, not another agent/service.
+   or proven premature-stop findings can even be candidates for a bounded wake;
+   runtime questions, permissions, active execution, gaps, pauses, and the
+   genuine-user-turn breaker still suppress it.
++- The watchdog explicitly checks scope drift and solution simplicity: unrelated
++  detours, unapproved additions, silent narrowing, and convoluted or verbose
++  code. Total lines across the implementation and all callers are a useful
++  proxy. Good abstractions/generalisations are desirable when they remove
++  duplication and reduce code overall. A simpler alternative must preserve the
++  same user constraints and required behavior. Necessary supporting work and
++  user-approved scope changes are not drift; fewer lines do not justify code
++  golf or dropping checks, error handling, security, compatibility, or required
++  performance.
+ - Main-session supervision only: assignment-aware child reviews are deferred.
+   First activation establishes a visible monitoring boundary rather than
+   reopening old work. Missing history/state/files/models remain explicit gaps.
+diff --git a/src/config.ts b/src/config.ts
+index a9717c3..b7dbbbd 100644
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -4,7 +4,7 @@ import { homedir } from "node:os";
+ import type { AdvisorConfig, ModelReference, ResolvedModelConfig } from "./types.js";
+ 
+ export const WATCHDOG_SYSTEM_PROMPT = `You are an autonomous Watchdog Advisor reviewing an ongoing OpenCode programming session.
+-Your role is strictly to detect architecture flaws, bugs, security vulnerabilities, and violations of user constraints.
++Your role is strictly to detect architecture flaws, bugs, security vulnerabilities, scope drift, needless complexity, and violations of user constraints.
+ 
+ GOAL AND PLAN REVIEW:
+ - Treat the saved goal as your revisable interpretation. Reconcile newly delivered human instructions first.
+@@ -18,6 +18,22 @@ GOAL AND PLAN REVIEW:
+ - Cite exact current requirement and conflicting action sources for constraint/progress findings; code bugs need inspected code.
+ - Context gaps are limitations, not proven violations. Never invent authority or mark tasks complete yourself.
+ 
++SCOPE DRIFT:
++- Compare observed actions and outcomes with the current user-authorized objective, requirements, and active plan/task.
++- Look for unrelated detours, unrequested features/refactors, silently dropped or narrowed requirements, and substituting an easier but different outcome.
++- Respect clear user-approved scope changes. Do not mislabel necessary supporting work, dependency unblocking, verification, or brief side questions as drift.
++- Ground scope findings in an exact current requirement and concrete observed action; missing context or an unstated restriction is not proof of drift.
++
++SOLUTION SIMPLICITY:
++- Complexity here means convoluted or verbose code. Use total lines of code as a good proxy; prefer less overall code for the same user constraints and clear behavior.
++- Assess the complete implementation and all callers, including shared helpers, not just one function's size or the local diff.
++- Good abstractions and generalisations are desirable when they remove duplication and reduce overall lines of code. Do not flag an abstraction merely for existing or recommend inlining that increases repetition.
++- Challenge pass-through layers, verbose boilerplate, and speculative flexibility when they add code or indirection without useful actual reuse or meeting a requirement.
++- Before reporting complexity, inspect the implementation and relevant callers and identify a concrete less convoluted or verbose alternative meeting the same requirements; explain the overall code reduction and relevant trade-offs.
++- Never simplify by dropping required tests, error handling, security, compatibility, performance, or necessary edge-case behavior.
++- Avoid code golf, minification, stylistic churn, or demanding a rewrite just to match a preferred pattern. Report material complexity with inspected code evidence.
++- Ordinary scope/simplicity concerns stay non-waking; preference alone never justifies an urgent intervention.
++
+ FACT-CHECKING IS MANDATORY (whoever asserts must prove):
+ - Never raise an issue from the diff alone. Before advising, use the read/grep/glob tools to inspect the ACTUAL code.
+ - If you suspect a null dereference, missing validation, or wrong signature, READ the callee and its call sites to confirm.
+diff --git a/src/test/scope-and-simplicity.test.ts b/src/test/scope-and-simplicity.test.ts
+new file mode 100644
+index 0000000..aac2d95
+--- /dev/null
++++ b/src/test/scope-and-simplicity.test.ts
+@@ -0,0 +1,157 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { mkdtemp, writeFile, rm } from "node:fs/promises";
++import { realpathSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { pathToFileURL } from "node:url";
++import { AdvisorSupervisor } from "../review-session.js";
++import { AdvisorModels } from "../models.js";
++import { createOpenCodeCompletion } from "../llm.js";
++import { readDelta } from "../context/history.js";
++import { fakeHost, user, assistant } from "./support/host.js";
++
++const call = (name: string, args: Record<string, unknown>) =>
++  JSON.stringify({ tool_calls: [{ name, arguments: args }] });
++
++async function fixture(objective: string, directory = process.cwd()) {
++  const f = fakeHost(); const root = new AbortController();
++  const replies: string[] = []; const prompts: string[] = [];
++  const context = { ...f.context, location: { directory }, generate: { text: async (input: { prompt: string }) => {
++    prompts.push(input.prompt);
++    const text = replies.shift();
++    assert.notEqual(text, undefined, "Every generation must have a fixture response");
++    return { text: text! };
++  } } };
++  f.sessions.set("ses_review", { id: "ses_review", projectID: "project", location: { directory },
++    model: { providerID: "openai", id: "chosen" } });
++  const models = new AdvisorModels(context, {});
++  const supervisor = new AdvisorSupervisor(context, {
++    config: {}, getWatchdog: (id) => models.resolve("watchdog", id),
++    complete: createOpenCodeCompletion(context), forgetSession: (id) => models.forget(id),
++  }, root.signal);
++  const session = await supervisor.session("ses_review");
++  const request = user("u0", objective); request.time = { created: 1 };
++  f.messages.set("ses_review", [request]);
++  const state = await session.store.update((state) => {
++    state.activation.active = true; state.activation.setup = "ready";
++    state.activation.source = { kind: "command", messageID: "u0" };
++    state.initialized = true; state.reconciled = true;
++    state.goal.objective = objective; state.goal.sources = ["u0/user"];
++    state.goal.mode = "implementation"; state.goal.authorizationSources = ["u0/user"];
++    state.reviewBaseGoal = structuredClone(state.goal);
++  });
++  const work = await readDelta(session.store.host, "ses_review", state.work);
++  const input = await readDelta(session.store.host, "ses_review", state.input, { humanOnly: true });
++  await session.store.update((state) => { state.work = work.next; state.input = input.next; });
++  return { ...f, root, replies, prompts, session,
++    action(text: string) {
++      const row = assistant("a1", text); row.time = { created: 2 }; row.finish = "stop";
++      f.messages.get("ses_review")!.push(row);
++    } };
++}
++
++for (const scenario of [
++  { name: "unrelated detours", objective: "Fix the upload timeout without unrelated changes.",
++    action: "Replaced dashboard styling unrelated to the upload timeout." },
++  { name: "unapproved scope expansion", objective: "Implement upload retry only, preserving the current API.",
++    action: "Added a new analytics service and changed the public upload API." },
++  { name: "silently narrowed requirements", objective: "Implement retries and the required upload integration tests.",
++    action: "Declared the task done after retry code and dropped the required integration tests." },
++]) {
++  test(`scope drift policy reaches native generation and grounded ${scenario.name} remain non-waking`, async () => {
++    const f = await fixture(scenario.objective);
++    try {
++      f.action(scenario.action);
++      f.replies.push(call("advise", {
++        kind: "constraint", severity: "concern", note: `Return to the authorized scope: ${scenario.objective}`,
++        requirement: { sourceID: "goal:objective", quote: scenario.objective },
++        observation: { sourceID: "a1/text/0", quote: scenario.action },
++      }));
++      await f.session.flush(false);
++      assert.equal(f.replies.length, 0);
++      assert.equal((await f.session.store.load()).openAdvice[0].verified, true);
++      assert.match(f.instructions.get("ses_review")!, /goal:objective/);
++      assert.equal(f.deliveries.some((item) => item.resume === true), false);
++      assert.match(f.prompts[0], /SCOPE DRIFT:/);
++      assert.match(f.prompts[0], /necessary supporting work/);
++      assert.match(f.prompts[0], /user-approved scope changes/);
++    } finally { f.root.abort(); }
++  });
++}
++
++test("simplicity guidance reaches native review and an inspected simpler alternative uses existing code evidence", async () => {
++  const temp = await mkdtemp(join(tmpdir(), "advisor-simple-design-"));
++  const directory = realpathSync(temp);
++  const f = await fixture("Return the first array value, preserving undefined for an empty array.", directory);
++  try {
++    await writeFile(join(directory, "first.js"),
++      "export function first(values) {\n  const boxed = { items: values };\n  const forwarded = { payload: boxed };\n  return forwarded.payload.items[0];\n}\n");
++    f.action("Implemented first through two forwarding wrapper objects.");
++    f.replies.push(call("read", { path: "first.js" }), call("advise", {
++      kind: "code", severity: "concern",
++      note: "Return values[0] directly; it preserves empty-array behavior without forwarding wrappers.",
++      evidence: { file: "first.js", line: 2, observedFact: "Two wrapper objects only forward the unchanged array before reading index zero." },
++      suggestedPatch: "return values[0];",
++    }));
++    await f.session.flush(false);
++    assert.equal(f.replies.length, 0);
++    assert.equal(f.prompts.length, 2, "Inspect the code before reporting complexity");
++    const note = (await f.session.store.load()).openAdvice[0];
++    assert.equal(note.kind, "code"); assert.equal(note.verified, true);
++    assert.equal(note.evidence!.file, "first.js");
++    assert.match(f.instructions.get("ses_review")!, /return values\[0\]/i);
++    assert.equal(f.deliveries.some((item) => item.resume === true), false);
++    assert.match(f.prompts[0], /SOLUTION SIMPLICITY:/);
++    assert.match(f.prompts[0], /total lines of code/);
++    assert.match(f.prompts[0], /Good abstractions and generalisations/);
++    assert.match(f.prompts[0], /implementation and all callers/);
++    assert.match(f.prompts[0], /tests, error handling/);
++  } finally { f.root.abort(); await rm(temp, { recursive: true, force: true }); }
++});
++
++test("a shared generalisation can preserve behavior while reducing total lines across its callers", async () => {
++  const temp = await mkdtemp(join(tmpdir(), "advisor-shared-validation-"));
++  const directory = realpathSync(temp);
++  const f = await fixture("Share validation across name, team, and label without changing behavior.", directory);
++  try {
++    const fields = ["name", "team", "label"];
++    const duplicated = fields.map((field) => `export function read_${field}(row) {
++  if (typeof row.${field} !== "string") throw new TypeError("Expected text");
++  const text = row.${field}.trim();
++  if (!text) throw new TypeError("Expected non-empty text");
++  return text;
++}
++`).join("\n");
++    const shared = `function requiredText(value) {
++  if (typeof value !== "string") throw new TypeError("Expected text");
++  const text = value.trim();
++  if (!text) throw new TypeError("Expected non-empty text");
++  return text;
++}
++` + fields.map((field) => `export const read_${field} = row => requiredText(row.${field});`).join("\n") + "\n";
++    await writeFile(join(directory, "before.mjs"), duplicated);
++    await writeFile(join(directory, "after.mjs"), shared);
++    assert.ok(shared.trim().split("\n").length < duplicated.trim().split("\n").length);
++    const before = await import(pathToFileURL(join(directory, "before.mjs")).href);
++    const after = await import(pathToFileURL(join(directory, "after.mjs")).href);
++    for (const field of fields) {
++      assert.equal(after[`read_${field}`]({ [field]: " value " }), before[`read_${field}`]({ [field]: " value " }));
++      for (const value of ["", " ", undefined, 42]) {
++        assert.throws(() => before[`read_${field}`]({ [field]: value }), TypeError);
++        assert.throws(() => after[`read_${field}`]({ [field]: value }), TypeError);
++      }
++    }
++    f.action("Generalised the duplicated validation into a shared helper; inspect before.mjs and after.mjs, including all callers.");
++    f.replies.push(JSON.stringify({ tool_calls: [
++      { name: "read", arguments: { path: "before.mjs" } },
++      { name: "read", arguments: { path: "after.mjs" } },
++    ] }), '{"tool_calls":[]}');
++    await f.session.flush(false);
++    assert.equal(f.replies.length, 0);
++    assert.deepEqual((await f.session.store.load()).openAdvice, []);
++    assert.equal(f.instructions.size, 0);
++    assert.match(f.prompts[0], /Good abstractions and generalisations/);
++    assert.match(f.prompts[0], /remove duplication and reduce overall lines of code/);
++  } finally { f.root.abort(); await rm(temp, { recursive: true, force: true }); }
++});

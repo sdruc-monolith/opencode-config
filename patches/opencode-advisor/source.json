@@ -4,6 +4,7 @@
   "patches": [
     "session-model-inheritance.patch",
     "supervision-context.patch",
-    "activation-routing.patch"
+    "activation-routing.patch",
+    "scope-and-simplicity.patch"
   ]
 }

@@ -227,6 +227,9 @@ to an expensive session/watchdog selection. Routing is explicitly enabled here.
 Timeout must be 100–10000 ms; input budget at most 60000 characters. Malformed,
 oversized, missing-config, timed-out, or stale decisions bypass with a status
 reason, without blocking the coding agent or automatically retrying.
+Routing runs fully in the background: primary context hooks never await the
+model, and `/supervise` can supersede a pending router. The timeout bounds the
+background request, not coding-agent startup.
 
 With routing **off**, inactive chat makes **zero extra model calls**. With it
 **on**, each inactive delivered user message may make one routing request, even
@@ -238,6 +241,10 @@ for real plan/task paths or explicit no-plan, checks, progress, and blockers
 through `advisor_context`. No separate advisor call is spent asking predictable
 setup questions. If the agent omits the handoff, status reports waiting/incomplete
 context and background review waits rather than pretending to cover the task.
+A late router selection requests missing setup at the next normal context hook,
+without waking or restarting execution. Context already reported while routing
+is retained; review coverage starts at the triggering message and includes
+intervening work rather than treating it as already reviewed.
 
 When enabled, each main-session review receives the saved goal and constraints,
 the attached plan/current task (read from the actual files), the installed
@@ -290,6 +297,16 @@ verified urgent findings or a proven premature stop with actual remaining,
 authorized work can be wake candidates, at most once per genuine user turn.
 Pause, active execution, pending input/questions/permissions, runtime failures,
 incomplete context, or the breaker suppress waking.
+
+The watchdog also checks for **scope drift and needless complexity**: unrelated
+detours, unrequested features/refactors, silently narrowed requirements, and
+convoluted or verbose code. **Total lines of code across the implementation and
+all callers are a useful proxy.** Good abstractions and generalisations are
+desirable when they remove duplication and reduce code overall; abstraction
+count itself is not a flaw. A complexity finding needs inspected code and a
+concrete less convoluted or verbose alternative preserving the same behavior
+and user constraints—not code golf or dropped checks. Necessary supporting
+work, required verification, and user-approved changes are not drift.
 
 History scans and context are bounded, not silently treated as complete:
 up to 200 pages of 100 messages per scan, 32 plan references, 128 KB per plan

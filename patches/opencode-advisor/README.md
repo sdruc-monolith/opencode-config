@@ -58,6 +58,22 @@ not through edit/shell heuristics or a mandatory coding-agent start call.
 Router-off inactive chat makes zero generation calls; router-on costs one
 decision per inactive delivered user input. Both earlier patches and the pin
 remain unchanged. Only the normal installer-generated tree is retained.
+Automatic generation is fully background, outside the activation coordination
+lock and primary context hook. Late selection retains early context, starts
+coverage at the triggering user message, and requests missing setup at the next
+normal context hook without waking/restarting execution. Deferred-generation
+regressions cover non-blocking hooks/commands and late-result lifecycle gates.
+
+`scope-and-simplicity.patch` makes the watchdog's scope-drift and minimal-design
+guidance explicit without adding a model, tool loop, or activation path. It
+requires source-backed scope findings and inspected, concrete simpler
+alternatives that preserve user constraints and behavior. Native-generation
+fixtures cover unrelated work, unapproved expansion, narrowed requirements,
+and a non-waking complexity finding after an actual source read. Complexity
+means convoluted or verbose code, with total implementation/caller LOC a useful
+proxy. Reusable abstractions and generalisations are encouraged when they
+reduce duplication and code overall; fixtures also cover behavior-preserving
+shared validation with fewer total lines.
 
 ## Installation
 

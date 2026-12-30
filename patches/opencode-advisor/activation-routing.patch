@@ -1,8 +1,8 @@
 diff --git a/README.md b/README.md
-index 6a92e12..1724c8c 100644
+index 6a92e12..97d2a39 100644
 --- a/README.md
 +++ b/README.md
-@@ -1,5 +1,52 @@
+@@ -1,5 +1,59 @@
  # opencode-superadvisor
  
 +## Local patch: deliberate activation
@@ -27,11 +27,18 @@ index 6a92e12..1724c8c 100644
 +  not authority to implement and not another goal updater. Active scopes skip
 +  routing. Timeout/malformed/oversized/missing-config decisions bypass with a
 +  visible status reason; they do not retry or block ordinary execution.
++  Generation runs entirely in the background: primary context hooks never wait
++  for it, and explicit commands can supersede a pending request. The timeout
++  bounds the background request, not coding-agent startup.
 +- On activation, a one-time primary-context instruction requests actual
 +  plan/task details or `plan:null`, checks, progress, and blockers through
 +  `advisor_context`. This is not a synthetic user prompt or a paid supervisor
 +  call merely to ask fixed questions. Missing handoff is visible in status;
 +  background review waits rather than claiming complete coverage.
++  A late selection requests missing setup at the next normal context hook,
++  without waking/restarting execution. Context supplied during routing is
++  retained. Coverage starts at the triggering message, so intervening work is
++  eligible for review, not silently skipped or labelled already reviewed.
 +- Context updates are declarative: omitted fields remain, null clears paths,
 +  arrays replace. A changed plan clears stale task/references unless supplied.
 +  `checks`, `progress`, and `blockers` are coding-agent claims, never proof of
@@ -316,7 +323,7 @@ index 121cdf4..f84f101 100644
        });
        disposers.push(() => registration.dispose());
 diff --git a/src/review-session.ts b/src/review-session.ts
-index eda7633..c559f44 100644
+index eda7633..ce005a2 100644
 --- a/src/review-session.ts
 +++ b/src/review-session.ts
 @@ -2,7 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
@@ -340,19 +347,35 @@ index eda7633..c559f44 100644
    private timer?: ReturnType<typeof setTimeout>;
    private running?: Promise<ContextBundle | undefined>;
    private abort?: AbortController;
-+  private routeAbort?: AbortController;
++  private routing?: { messageID: string; abort: AbortController; done: Promise<void> };
    private epoch = 0;
    private dirtyInput = false;
    private dirtyWork = false;
-@@ -62,6 +64,7 @@ export class ReviewSession {
-   cancel(reason = "New context invalidated this review"): void {
+@@ -59,9 +61,10 @@ export class ReviewSession {
+     private readonly rootSignal: AbortSignal,
+   ) {}
+ 
+-  cancel(reason = "New context invalidated this review"): void {
++  cancel(reason = "New context invalidated this review", cancelRouting = true): void {
      this.epoch += 1;
      this.abort?.abort(new Error(reason));
-+    this.routeAbort?.abort(new Error(reason));
++    if (cancelRouting) this.routing?.abort.abort(new Error(reason));
    }
  
    request(input: boolean, work: boolean, immediate = false): void {
-@@ -139,6 +142,9 @@ export class ReviewSession {
+@@ -103,9 +106,10 @@ export class ReviewSession {
+     reason: string,
+     edit?: (state: SessionContext) => void,
+     clearAdvice = true,
++    cancelRouting = true,
+   ): Promise<void> {
+     if (this.running) this.dirtyWork = true;
+-    this.cancel(reason);
++    this.cancel(reason, cancelRouting);
+     this.retry = 0;
+     const state = await this.store.update((state) => {
+       state.generation += 1;
+@@ -139,6 +143,9 @@ export class ReviewSession {
      plan.text += `\n\n## Applicable installed workflow contracts (apply only to the authorized task)\n${contracts.text}`;
      plan.gaps.push(...contracts.gaps);
      if (state.pendingInput.length) plan.gaps.push("User/control input is queued but not yet delivered");
@@ -362,7 +385,7 @@ index eda7633..c559f44 100644
      const prior: PublicRecord[] = [];
      for (const id of state.pendingIntentSources) {
        if (work.records.some((row) => row.id === id) || input.records.some((row) => row.id === id)) continue;
-@@ -152,6 +158,25 @@ export class ReviewSession {
+@@ -152,6 +159,27 @@ export class ReviewSession {
      return bundle;
    }
  
@@ -371,7 +394,9 @@ index eda7633..c559f44 100644
 +    const latest = page.data.find((row) => row.type === "user" && object(row.metadata).advisor !== true);
 +    if (latest) {
 +      await this.handle({ type: "session.inbox.delivered", data: { inboxID: latest.id } });
-+      await this.considerActivation(latest.id);
++      // Automatic routing is detached by delivery handling. Only explicit
++      // activation (which never calls a model) must finish before this hook.
++      if (object(latest.metadata).advisorSupervise === true) await this.considerActivation(latest.id);
 +    }
 +    await serialized(`${this.store.key}/setup`, async () => {
 +      const state = await this.store.load();
@@ -388,7 +413,7 @@ index eda7633..c559f44 100644
    async consultationContext(signal: AbortSignal): Promise<ConsultContext> {
      signal.throwIfAborted();
      while (this.running) {
-@@ -164,7 +189,7 @@ export class ReviewSession {
+@@ -164,7 +192,7 @@ export class ReviewSession {
      const pending = (async () => {
        let bundle = await this.snapshot(signal);
        if (bundle.input.records.length && !bundle.state.pendingInput.length) {
@@ -397,29 +422,41 @@ index eda7633..c559f44 100644
          bundle = await this.snapshot(signal);
        }
        return bundle;
-@@ -192,7 +217,47 @@ export class ReviewSession {
+@@ -192,7 +220,68 @@ export class ReviewSession {
      };
    }
  
 -  private async pass(requestedGoalOnly: boolean): Promise<ContextBundle | undefined> {
 +  async considerActivation(messageID: string): Promise<void> {
-+    await serialized(`${this.store.key}/activation`, async () => {
++    const routing = await serialized(`${this.store.key}/activation`, async () => {
 +      this.rootSignal.throwIfAborted();
 +      const state = await this.store.load();
-+      if (state.activation.lastInput === messageID || state.pendingInput.length) return;
++      if (state.activation.lastInput === messageID) {
++        return this.routing?.messageID === messageID ? this.routing : undefined;
++      }
++      if (this.closed || state.pendingInput.length) return;
 +      if (state.activation.lastDelivered && state.activation.lastDelivered !== messageID) return;
 +      const message = await this.store.host.getMessage(state.sessionID, messageID, this.rootSignal);
 +      if (message.type !== "user" || object(message.metadata).advisor === true) return;
 +      const explicit = object(message.metadata).advisorSupervise === true;
-+      await this.store.update((next) => { next.activation.lastInput = messageID; }, state.generation);
++      await this.store.update((next) => {
++        next.activation.lastInput = messageID;
++        if (explicit && next.activation.active) {
++          next.activation.setup = "none";
++          next.activation.details = { checks: [], progress: "", blockers: [] };
++        }
++      }, state.generation);
 +      if (state.activation.active && !explicit) return;
-+      const abort = new AbortController(); this.routeAbort = abort;
++      const abort = new AbortController();
 +      const signal = AbortSignal.any([this.rootSignal, abort.signal]);
-+      try {
++      const done = (async () => {
 +        const result = explicit ? { selected: true, reason: "Explicit /supervise command" }
 +          : await routeMessage(this.deps.config, String(message.text ?? ""), this.deps.complete, signal);
 +        signal.throwIfAborted();
-+        await this.store.update((next) => {
++        const updated = await this.store.update((next) => {
++          signal.throwIfAborted();
++          if (this.closed || next.activation.lastInput !== messageID || next.pendingInput.length ||
++              (next.activation.lastDelivered && next.activation.lastDelivered !== messageID)) return;
 +          next.activation.decision = result.reason;
 +          if (!result.selected) return;
 +          if (!next.activation.active) {
@@ -434,19 +471,28 @@ index eda7633..c559f44 100644
 +          next.activation.active = true;
 +          next.activation.closing = false;
 +          next.activation.source = { kind: explicit ? "command" : "router", messageID };
-+          next.activation.setup = "pending";
-+          next.activation.details = { checks: [], progress: "", blockers: [] };
++          // A context report may arrive while the router is running.
++          if (next.activation.setup !== "ready") next.activation.setup = "pending";
 +          next.reconciled = false;
-+        }, state.generation);
-+      } finally { if (this.routeAbort === abort) this.routeAbort = undefined; }
++        });
++        if (result.selected && updated.activation.active && updated.activation.source?.messageID === messageID) {
++          // Catch work completed before selection, even if no more events arrive.
++          this.request(true, true);
++        }
++      })();
++      // Return a wrapper, not the promise: never hold activation coordination
++      // while waiting for generation. Explicit commands can supersede it.
++      this.routing = { messageID, abort, done };
++      return this.routing;
 +    });
++    await routing?.done;
 +  }
 +
 +  private async pass(requestedGoalOnly: boolean, consultation = false): Promise<ContextBundle | undefined> {
      const epoch = this.epoch;
      const abort = new AbortController(); this.abort = abort;
      const stop = () => abort.abort(this.rootSignal.reason);
-@@ -200,6 +265,12 @@ export class ReviewSession {
+@@ -200,6 +289,12 @@ export class ReviewSession {
      const timeout = setTimeout(() => abort.abort(new Error("Advisor pass timed out")), this.deps.config.timeoutMs ?? 25000);
      let bundle: ContextBundle | undefined;
      try {
@@ -459,7 +505,7 @@ index eda7633..c559f44 100644
        bundle = await this.snapshot(abort.signal);
        const state = bundle.state;
        if (state.pendingInput.length) return bundle;
-@@ -208,9 +279,9 @@ export class ReviewSession {
+@@ -208,9 +303,9 @@ export class ReviewSession {
        }
        const initial = !state.initialized;
        const hasWork = bundle.work.records.some((row) => row.kind === "assistant" || row.kind === "tool");
@@ -471,7 +517,7 @@ index eda7633..c559f44 100644
        const session = goalSession(this.store, bundle, abort.signal);
        const current = async () => {
          abort.signal.throwIfAborted();
-@@ -264,6 +335,11 @@ export class ReviewSession {
+@@ -264,6 +359,11 @@ export class ReviewSession {
            const checklist = bundle!.work.records.filter((row) => row.checklist).at(-1);
            if (checklist) next.checklist = { sourceID: checklist.id, items: checklist.checklist! };
            next.lastResult = initial ? "Goal initialized; work monitoring starts at this activation boundary" : "Goal reconciled; pending work not consumed";
@@ -483,7 +529,7 @@ index eda7633..c559f44 100644
            if (initial && !bundle!.input.hasMore) {
              next.monitoringBoundary = bundle!.work.next;
              next.reviewBaseGoal = structuredClone(next.goal);
-@@ -297,6 +373,15 @@ export class ReviewSession {
+@@ -297,6 +397,15 @@ export class ReviewSession {
          next.gaps = bundle!.gaps;
          next.lastResult = bundle!.gaps.length ? "Partial review: required context is unavailable"
            : outcome.notes.length ? "Reviewed with verified findings" : "Reviewed: no supported findings";
@@ -499,7 +545,7 @@ index eda7633..c559f44 100644
        }, state.generation);
        if (bundle.work.hasMore && !bundle.gaps.length) this.request(false, true, true);
        return bundle;
-@@ -334,7 +419,7 @@ export class ReviewSession {
+@@ -334,7 +443,7 @@ export class ReviewSession {
      const guard = async (waking: boolean, note?: AdviceNote) => {
        await current();
        const latest = await this.store.load();
@@ -508,7 +554,7 @@ index eda7633..c559f44 100644
        if (!waking) return true;
        if (!complete || !note?.verified || !note.intervention || !latest.reconciled || bundle.work.hasMore ||
            latest.goal.mode !== "implementation" || !latest.goal.authorizationSources.length || latest.wakes >= 1) return false;
-@@ -397,13 +482,29 @@ export class ReviewSession {
+@@ -397,13 +506,33 @@ export class ReviewSession {
      }
      if (event.type === "session.inbox.delivered") {
        const id = String(data.inboxID ?? "");
@@ -534,6 +580,10 @@ index eda7633..c559f44 100644
 +          state.pendingInput = state.pendingInput.filter((candidate) => candidate !== id);
 +          state.reconciled = false;
 +          state.activation.lastDelivered = id;
++          if (!state.activation.active) {
++            state.activation.setup = "none";
++            state.activation.details = { checks: [], progress: "", blockers: [] };
++          }
 +        });
 +        void this.considerActivation(id).catch((error) => {
 +          if (!this.rootSignal.aborted) console.warn("[advisor] Activation unavailable:", String(error));
@@ -544,7 +594,7 @@ index eda7633..c559f44 100644
        return;
      }
      if (event.type === "form.replied") {
-@@ -411,7 +512,7 @@ export class ReviewSession {
+@@ -411,7 +540,7 @@ export class ReviewSession {
          state.reconciled = false;
          state.gaps = [...state.gaps.filter((gap) => !gap.startsWith("Awaiting durable human answer")), "Awaiting durable human answer projection"];
        });
@@ -553,7 +603,7 @@ index eda7633..c559f44 100644
        return;
      }
      if (event.type.startsWith("session.revert.")) {
-@@ -424,11 +525,13 @@ export class ReviewSession {
+@@ -424,11 +553,13 @@ export class ReviewSession {
          state.plan = null; state.suspended = []; state.initialized = false;
          state.gaps = [];
          state.lastResult = "History changed: reconstruct intent from the host-projected public history";
@@ -567,19 +617,22 @@ index eda7633..c559f44 100644
        if (this.running) {
          await this.invalidate("New completed activity invalidated the captured review", undefined, false);
        }
-@@ -480,6 +583,12 @@ export class AdvisorSupervisor {
-     await this.sessions.get(sessionID)?.invalidate("Plan binding changed");
-   }
+@@ -477,7 +608,14 @@ export class AdvisorSupervisor {
+   async getStore(sessionID: string): Promise<ContextStore> { return (await this.session(sessionID)).store; }
  
+   async invalidate(sessionID: string): Promise<void> {
+-    await this.sessions.get(sessionID)?.invalidate("Plan binding changed");
++    // Factual context changes invalidate reviews, not a message-only classifier.
++    await this.sessions.get(sessionID)?.invalidate("Plan binding changed", undefined, true, false);
++  }
++
 +  async contextUpdated(sessionID: string): Promise<void> {
 +    const session = await this.session(sessionID);
 +    const state = await session.store.load();
 +    if (state.activation.active && state.activation.setup === "ready") session.request(false, true);
-+  }
-+
+   }
+ 
    async handle(event: OpenCodeV2Event, sessionID: string): Promise<void> {
-     if (event.type === "session.deleted") {
-       const session = this.sessions.get(sessionID);
 diff --git a/src/reviewer.ts b/src/reviewer.ts
 index cc64086..318880f 100644
 --- a/src/reviewer.ts
@@ -593,6 +646,202 @@ index cc64086..318880f 100644
        (supervision.goalOnly ? "This is GOAL-ONLY: reconcile intent, then finish silently. Do not review work or issue advice." : "") : "") },
      { role: "user", content: transcriptDelta },
    ];
+diff --git a/src/test/activation-background.test.ts b/src/test/activation-background.test.ts
+new file mode 100644
+index 0000000..604a1c4
+--- /dev/null
++++ b/src/test/activation-background.test.ts
+@@ -0,0 +1,190 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { AdvisorSupervisor } from "../review-session.js";
++import { createContextTool } from "../tools/context.js";
++import { createOpenCodeCompletion } from "../llm.js";
++import type { SessionContext } from "../context/types.js";
++import { fakeHost, user, assistant } from "./support/host.js";
++
++function fixture(id: string) {
++  const f = fakeHost(); const root = new AbortController();
++  let entered!: () => void; let release!: () => void; let calls = 0;
++  const started = new Promise<void>((resolve) => { entered = resolve; });
++  const response = new Promise<void>((resolve) => { release = resolve; });
++  const supervisor = new AdvisorSupervisor(f.context, {
++    config: { activation: { auto: { enabled: true, model: "openai/cheap" } } },
++    forgetSession: () => {},
++    getWatchdog: async () => { throw new Error("Setup is required before watchdog generation"); },
++    complete: async () => {
++      calls++; entered(); await response;
++      return { message: { role: "assistant", content: '{"supervise":true}' } };
++    },
++  }, root.signal);
++  f.messages.set(id, [user("u1", "Implement the task.")]);
++  return { ...f, root, supervisor, started, release, calls: () => calls };
++}
++
++async function promptly<T>(pending: Promise<T>): Promise<T> {
++  let timer: ReturnType<typeof setTimeout>;
++  try {
++    return await Promise.race([pending, new Promise<never>((_, reject) => {
++      timer = setTimeout(() => reject(new Error("Primary execution waited for the router")), 100);
++    })]);
++  } finally { clearTimeout(timer!); }
++}
++
++test("primary context never waits for routing; late selection covers intervening work and requests setup once", async () => {
++  const f = fixture("ses_background");
++  try {
++    const session = await f.supervisor.session("ses_background");
++    const setup: string[] = [];
++    await promptly(session.preparePrimaryContext((part) => setup.push(part.text)));
++    await f.started;
++    assert.equal(setup.length, 0);
++    await promptly(session.preparePrimaryContext((part) => setup.push(part.text)));
++    assert.equal(f.calls(), 1, "Repeated primary hooks deduplicate pending routing");
++    const pending = session.considerActivation("u1");
++    f.messages.get("ses_background")!.push(assistant("a1", "The task is already complete."));
++    await session.handle({ type: "session.execution.succeeded" });
++    f.release(); await pending;
++    const state = await session.store.load();
++    assert.equal(state.activation.active, true);
++    assert.equal(state.monitoringBoundary!.anchor, "u1");
++    assert.equal(state.work.anchor, undefined, "A late decision must not claim work was reviewed");
++    assert.equal((await session.snapshot()).work.records.some((row) => row.messageID === "a1"), true);
++    await session.preparePrimaryContext((part) => setup.push(part.text));
++    await session.preparePrimaryContext((part) => setup.push(part.text));
++    assert.equal(setup.length, 1);
++    assert.equal(f.deliveries.length, 0, "Late activation never wakes or restarts primary execution");
++  } finally { f.release(); f.root.abort(); }
++});
++
++test("explicit activation supersedes a pending router even when generation ignores cancellation", async () => {
++  const f = fixture("ses_explicit");
++  try {
++    const session = await f.supervisor.session("ses_explicit");
++    await session.handle({ type: "session.inbox.delivered", data: { inboxID: "u1" } });
++    await f.started;
++    const old = session.considerActivation("u1");
++    const settled = old.then(() => {}, () => {});
++    const command = user("u2", "Implement the revised task."); command.metadata = { advisorSupervise: true };
++    f.messages.get("ses_explicit")!.push(command);
++    const setup: string[] = [];
++    await promptly(session.preparePrimaryContext((part) => setup.push(part.text)));
++    assert.equal(setup.length, 1);
++    assert.deepEqual((await session.store.load()).activation.source, { kind: "command", messageID: "u2" });
++    f.release(); await settled;
++    assert.deepEqual((await session.store.load()).activation.source, { kind: "command", messageID: "u2" });
++    assert.equal(f.calls(), 1);
++  } finally { f.release(); f.root.abort(); }
++});
++
++test("context supplied during routing survives selection without cancelling the classifier or losing its details", async () => {
++  const f = fixture("ses_early_context");
++  try {
++    const session = await f.supervisor.session("ses_early_context");
++    await session.handle({ type: "session.inbox.delivered", data: { inboxID: "u1" } });
++    await f.started;
++    const pending = session.considerActivation("u1");
++    const settled = pending.then(() => {}, () => {});
++    const tool = createContextTool((id) => f.supervisor.getStore(id),
++      (id) => f.supervisor.invalidate(id), (id) => f.supervisor.contextUpdated(id));
++    await tool.execute({ plan: null, checks: ["Run checks"], progress: "Already implementing", blockers: [] },
++      { sessionID: "ses_early_context", signal: f.root.signal });
++    f.release(); await settled;
++    const state = await session.store.load();
++    assert.equal(state.activation.active, true);
++    assert.equal(state.activation.setup, "ready");
++    assert.deepEqual(state.activation.details, { checks: ["Run checks"], progress: "Already implementing", blockers: [] });
++    const setup: string[] = [];
++    await session.preparePrimaryContext((part) => setup.push(part.text));
++    assert.equal(setup.length, 0, "An already supplied handoff needs no duplicate instruction");
++    assert.equal(state.paused, false);
++    assert.equal(state.goal.mode, "unspecified", "Early context grants no user authority");
++  } finally { f.release(); f.root.abort(); }
++});
++
++for (const event of [
++  { type: "session.execution.interrupted", data: { reason: "user" } },
++  { type: "session.inbox.enqueued", data: { inboxID: "u2" } },
++  { type: "session.revert.applied" },
++] as const) {
++  test(`${event.type} rejects late background selection`, async () => {
++    const f = fixture(`ses_${event.type}`);
++    try {
++      const session = await f.supervisor.session(`ses_${event.type}`);
++      await session.handle({ type: "session.inbox.delivered", data: { inboxID: "u1" } });
++      await f.started;
++      const pending = session.considerActivation("u1").then(() => {}, () => {});
++      await promptly(session.handle(event));
++      f.release(); await pending;
++      assert.equal((await session.store.load()).activation.active, false);
++      assert.equal(f.deliveries.length, 0);
++    } finally { f.release(); f.root.abort(); }
++  });
++}
++
++test("unloading rejects an already-running background router result", async () => {
++  const f = fixture("ses_unloaded");
++  try {
++    const session = await f.supervisor.session("ses_unloaded");
++    await session.handle({ type: "session.inbox.delivered", data: { inboxID: "u1" } });
++    await f.started;
++    const pending = session.considerActivation("u1").then(() => {}, () => {});
++    session.close(); f.release(); await pending;
++    assert.equal((await session.store.load()).activation.active, false);
++    assert.equal(f.deliveries.length, 0);
++  } finally { f.release(); f.root.abort(); }
++});
++
++test("late selection automatically reviews completed work when context was supplied early", async () => {
++  const f = fakeHost(); const root = new AbortController();
++  let entered!: () => void; let release!: () => void; let reviewed!: () => void;
++  const started = new Promise<void>((resolve) => { entered = resolve; });
++  const response = new Promise<void>((resolve) => { release = resolve; });
++  const finished = new Promise<void>((resolve) => { reviewed = resolve; });
++  const write = f.context.storage.set;
++  f.context.storage.set = async (key, value) => {
++    await write(key, value);
++    if ((value as SessionContext).work?.anchor === "a1") reviewed();
++  };
++  const replies = [
++    JSON.stringify({ tool_calls: [{ name: "update_goal", arguments: {
++      sources: ["u1/user"], through: "u1/user", objective: "Implement the task", mode: "implementation",
++    } }] }),
++    '{"tool_calls":[]}',
++  ];
++  const context = { ...f.context, generate: { text: async (input: { model: { id: string } }) => {
++      if (input.model.id === "cheap") {
++        entered(); await response;
++        return { text: '{"supervise":true}' };
++      }
++      const text = replies.shift(); assert.notEqual(text, undefined);
++      return { text: text! };
++  } } };
++  const supervisor = new AdvisorSupervisor(context, {
++    config: { activation: { auto: { enabled: true, model: "openai/cheap" } } }, forgetSession: () => {},
++    getWatchdog: async () => ({ role: "watchdog", model: { providerID: "openai", id: "chosen" },
++      timeoutMs: 1000, maxToolSteps: 3, tools: [], systemPrompt: "Review" }),
++    complete: createOpenCodeCompletion(context),
++  }, root.signal);
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  try {
++    const session = await supervisor.session("ses_completed");
++    f.messages.set("ses_completed", [user("u1", "Implement the task.")]);
++    await session.handle({ type: "session.inbox.delivered", data: { inboxID: "u1" } });
++    await started;
++    const tool = createContextTool((id) => supervisor.getStore(id), (id) => supervisor.invalidate(id),
++      (id) => supervisor.contextUpdated(id));
++    await tool.execute({ plan: null, checks: ["Run checks"] }, { sessionID: "ses_completed", signal: root.signal });
++    f.messages.get("ses_completed")!.push(assistant("a1", "Implemented the task and ran checks."));
++    await session.handle({ type: "session.execution.succeeded" });
++    release();
++    await Promise.race([finished, new Promise<never>((_, reject) => {
++      timer = setTimeout(() => reject(new Error("Late activation did not schedule review")), 2000);
++    })]);
++    assert.equal(replies.length, 0);
++    assert.equal((await session.store.load()).work.anchor, "a1");
++    assert.equal(f.deliveries.length, 0);
++  } finally { clearTimeout(timer); release(); root.abort(); }
++});
 diff --git a/src/test/activation-command.test.ts b/src/test/activation-command.test.ts
 new file mode 100644
 index 0000000..2ad9a46
@@ -1212,7 +1461,7 @@ index 760d225..55a31f4 100644
      f.addWork("a03", "Still stopping with verification still pending.");
      await f.flush(false, note("a03"));
 diff --git a/src/tools/context.ts b/src/tools/context.ts
-index 8a2d068..8b0fda1 100644
+index 8a2d068..18e4bba 100644
 --- a/src/tools/context.ts
 +++ b/src/tools/context.ts
 @@ -1,33 +1,92 @@
@@ -1305,7 +1554,7 @@ index 8a2d068..8b0fda1 100644
 +        if (checks !== undefined) state.activation.details.checks = checks;
 +        if (blockers !== undefined) state.activation.details.blockers = blockers;
 +        if (input.progress !== undefined) state.activation.details.progress = input.progress as string;
-+        if (state.activation.active && (input.plan !== undefined || input.operation === "detach")) state.activation.setup = "ready";
++        if (input.plan !== undefined || input.operation === "detach") state.activation.setup = "ready";
 +        if (input.supervise === false && state.activation.active) state.activation.closing = true;
        });
 +      await updated(context.sessionID);
