@@ -63,6 +63,25 @@ lock and primary context hook. Late selection retains early context, starts
 coverage at the triggering user message, and requests missing setup at the next
 normal context hook without waking/restarting execution. Deferred-generation
 regressions cover non-blocking hooks/commands and late-result lifecycle gates.
+Exact whole `/supervise status` and `/supervise stop` keywords provide native,
+model-free status and immediate session opt-out. Status shares its report with
+the tool; manual stop cancels only advisor work and survives reload/revert/move
+until a newly issued task command is delivered. Older queued commands cannot
+override a newer stop. Existing schema-two activation state migrates on read
+without writing or losing its goal, pause, or coverage.
+Control replies populate both synthetic `text` and `description`: the terminal
+renders `description`, while `text` is model-facing. Regressions check visible
+status, stop confirmation and unavailable-status errors, not just submission.
+Command status is human-readable; the tool keeps full JSON. Read-only migration
+adds persistent review/message and delivered-intervention/wake counters with an
+explicit baseline. Counters follow successful coverage commits and deliveries,
+not model attempts, optional audit writes or control notices. Regressions cover
+partial/failing passes, deduplication, actual wake-ups and durable preservation.
+The same layer removes plugin-imposed review, consultation, router and native-CLI
+deadlines. Legacy timeout settings are ignored, while explicit cancellation,
+stale-result guards and tool/input/context budgets remain. Regression coverage
+advances virtual time past the old review limits, checks that no timeout signals
+are allocated, and verifies cancellation even when generation ignores it.
 
 `scope-and-simplicity.patch` makes the watchdog's scope-drift and minimal-design
 guidance explicit without adding a model, tool loop, or activation path. It

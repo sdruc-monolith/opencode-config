@@ -96,7 +96,8 @@
       },
       "alphaxiv": {
         "type": "remote",
-        "url": "https://api.alphaxiv.org/mcp/v1"
+        "url": "https://api.alphaxiv.org/mcp/v1",
+        "protocol": "legacy"
       },
       "zotero": {
         "type": "local",

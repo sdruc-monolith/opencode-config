@@ -204,6 +204,31 @@ activation paths:
   current inactive-session user message needs supervision. Active scopes bypass
   routing. This is a routing decision, not authorization or a goal update.
 
+The same native command also supports:
+
+- `/supervise status` — show a readable summary of activation, goal, plan/task,
+  pause/setup, last review, coverage, findings and gaps without a model call.
+  The `advisor_status` tool retains full JSON. Both include persistent review
+  and delivered-intervention counts, with actual wake-ups shown separately.
+- `/supervise stop` — immediately stop supervision for this session, cancel
+  pending advisor reviews/routing, and clear advisor notes/queued advisor input.
+  It does not interrupt the coding agent or require a final review. Session
+  opt-out survives reload/revert/move; only a newly issued and delivered
+  `/supervise <task>` re-enables it, not ordinary input or older queued commands.
+
+Only exact lowercase whole `status` and `stop` arguments are reserved (outer
+whitespace ignored). `/supervise stop using deprecated APIs` remains a task.
+Manual stop preserves the goal/plan, user pause, and reviewed-work positions;
+`advisor_context({supervise:false})` remains the separate graceful final-review
+closure request.
+
+Statistics count assistant/tool messages once per completed work-review pass;
+changed content reviewed again counts again. Failed, partial-context and
+goal-only passes do not count as completed reviews. Interventions count
+successfully delivered notes, not filtered duplicates, audit logs or status/stop
+notices. Totals survive reload/stop/revert/move and show their tracking baseline;
+pre-update history is not reconstructed or presented as a lifetime total.
+
 Example plugin options matching the enabled repository configuration:
 
 ```json
@@ -213,7 +238,6 @@ Example plugin options matching the enabled repository configuration:
     "auto": {
       "enabled": true,
       "model": "openai/gpt-6-luna",
-      "timeoutMs": 1500,
       "maxInputChars": 8000
     }
   }
@@ -224,12 +248,17 @@ The repository selects `openai/gpt-6-luna` for `activation.auto.model`. Override
 it with your selected `provider/model#variant` if needed; there is no fallback
 to an expensive session/watchdog selection. Routing is explicitly enabled here.
 `activation.auto.systemPrompt` customizes routing.
-Timeout must be 100–10000 ms; input budget at most 60000 characters. Malformed,
-oversized, missing-config, timed-out, or stale decisions bypass with a status
+Input budget is at most 60000 characters. Malformed,
+oversized, missing-config, or stale decisions bypass with a status
 reason, without blocking the coding agent or automatically retrying.
 Routing runs fully in the background: primary context hooks never await the
-model, and `/supervise` can supersede a pending router. The timeout bounds the
-background request, not coding-agent startup.
+model, and `/supervise` can supersede a pending router.
+
+The plugin imposes **no wall-clock deadlines** on routing, reviews, consultations,
+or its native-CLI bridge. Legacy `timeoutMs` and `activation.auto.timeoutMs`
+settings are ignored. Stop, new input, unload and caller cancellation still
+cancel stale work. Tool-step, input and context budgets remain; OpenCode/provider
+transport limits are separate from plugin deadlines.
 
 With routing **off**, inactive chat makes **zero extra model calls**. With it
 **on**, each inactive delivered user message may make one routing request, even

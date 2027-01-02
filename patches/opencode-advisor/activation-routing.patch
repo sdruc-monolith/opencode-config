@@ -1,8 +1,8 @@
 diff --git a/README.md b/README.md
-index 6a92e12..97d2a39 100644
+index 6a92e12..d5f5a95 100644
 --- a/README.md
 +++ b/README.md
-@@ -1,5 +1,59 @@
+@@ -1,5 +1,76 @@
  # opencode-superadvisor
  
 +## Local patch: deliberate activation
@@ -16,20 +16,36 @@ index 6a92e12..97d2a39 100644
 +  It does not change the coding agent/model or create a supervising session.
 +  Activation follows actual delivery, not enqueue; cancelled prompts do not
 +  activate. The command bypasses automatic routing entirely.
++- `/supervise status` displays a readable, model-free summary; `advisor_status`
++  retains the complete JSON report. Status includes persistent counts of
++  completed work reviews, messages reviewed and delivered interventions, with
++  actual wake-ups shown separately. A message is counted once per completed
++  pass; changed content reviewed later counts again. Failed, partial-context
++  and goal-only passes do not count as completed work reviews. Interventions
++  count only successful note delivery, not audit logging, status/stop notices
++  or filtered duplicates. Totals survive reload/stop/revert/move; the displayed
++  tracking baseline excludes unavailable pre-update history.
++  `/supervise stop` immediately stops supervision for this
++  session, cancels pending advisor reviews/routing, and clears advisor notes and
++  queued advisor input without interrupting the coding agent or requiring a final
++  review. Automatic routing stays off for that session across reload/revert/move
++  until a new `/supervise <task>` is actually delivered. Older queued commands
++  cannot re-enable it. Goal/plan, pause and reviewed coverage are preserved.
++  Only the exact lowercase whole arguments `status` and `stop` (ignoring outer
++  whitespace) are reserved; `stop using deprecated APIs` is a normal task.
 +- Optional `activation.auto` routes each delivered user message while inactive.
 +  It defaults to `{ "enabled": false }`. When off, inactive chat makes zero
 +  advisor/router model calls. When on, require an explicit `model` in
 +  `provider/model#variant` form; it never inherits a potentially expensive
-+  watchdog model. `systemPrompt`, `timeoutMs` (default 1500, range 100–10000),
-+  and `maxInputChars` (default 8000, at most 60000) are configurable.
++  watchdog model. `systemPrompt` and `maxInputChars` (default 8000, at most
++  60000) are configurable.
 +  Routing sees only the current user message and returns strict JSON
 +  `{"supervise":true|false}`. It is one tool-free native generation request,
 +  not authority to implement and not another goal updater. Active scopes skip
-+  routing. Timeout/malformed/oversized/missing-config decisions bypass with a
++  routing. Malformed/oversized/missing-config decisions bypass with a
 +  visible status reason; they do not retry or block ordinary execution.
 +  Generation runs entirely in the background: primary context hooks never wait
-+  for it, and explicit commands can supersede a pending request. The timeout
-+  bounds the background request, not coding-agent startup.
++  for it, and explicit commands can supersede a pending request.
 +- On activation, a one-time primary-context instruction requests actual
 +  plan/task details or `plan:null`, checks, progress, and blockers through
 +  `advisor_context`. This is not a synthetic user prompt or a paid supervisor
@@ -45,6 +61,7 @@ index 6a92e12..97d2a39 100644
 +  passed checks or user authority. Existing attach/update/detach aliases remain.
 +  Registration cannot activate supervision, authorize work, or clear a pause.
 +- `advisor_context({supervise:false})` requests a final review before closing.
++  This graceful task-completion request is distinct from manual `/supervise stop`.
 +  Successful clean final review returns the scope to inactive; supported
 +  findings or unavailable evidence leave it active. Cancellation or a switch
 +  away from the supervised implementation scope also ends supervision.
@@ -62,36 +79,88 @@ index 6a92e12..97d2a39 100644
  ## Local patch: goal-aware incremental supervision
  
  This section supersedes upstream's original-goal and recent-message-window
+@@ -39,6 +110,12 @@ use the authenticated OpenCode CLI. No manual server URL, token, or direct
+ provider HTTP is used. This remains asynchronous advice, not a guarantee that
+ an unsafe tool action can be stopped before it occurs.
+ 
++Routing, reviews, consultations and the native-CLI bridge have no plugin-imposed
++wall-clock deadline. Legacy `timeoutMs` and `activation.auto.timeoutMs` settings
++are ignored. Stop, new input, unload and caller cancellation still cancel stale
++work. Tool-step/input/context budgets remain; host/provider transport limits
++are independent of the plugin.
++
+ ## Local patch: session-selected models
+ 
+ This checkout is built from a pinned upstream commit plus the configuration
+@@ -364,7 +441,6 @@ If `provider.baseURL` / `provider.apiKey` are omitted, they are auto-resolved fr
+   "maxToolSteps": 3,
+   "maxNotesPerUpdate": 3,
+   "immuneTurns": 3,
+-  "timeoutMs": 25000,
+   "requireEvidence": true,
+   "tools": ["read", "grep", "glob"],
+ 
+@@ -399,7 +475,7 @@ If `provider.baseURL` / `provider.apiKey` are omitted, they are auto-resolved fr
+ | `maxToolSteps` | number | `3` | Max tool-call rounds per review. |
+ | `maxNotesPerUpdate` | number | `3` | Max notes accepted per review. |
+ | `immuneTurns` | number | `3` | Cooldown window after a waking interrupt. |
+-| `timeoutMs` | number | `25000` | Hard deadline per review. |
++| `timeoutMs` | number | — | Deprecated and ignored; no plugin-imposed deadline. |
+ | `requireEvidence` | boolean | `true` | Downgrade `blocker` → `concern` when unverified. |
+ | `tools` | string[] | `["read","grep","glob"]` | Read-only tools granted to the reviewer. |
+ | `delivery.*` | enum | see above | Delivery channel per severity. |
 diff --git a/src/activation-command.ts b/src/activation-command.ts
 new file mode 100644
-index 0000000..cc00f0c
+index 0000000..352c7a4
 --- /dev/null
 +++ b/src/activation-command.ts
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,43 @@
 +import type { NativeContext } from "./host/adapter.js";
++import type { AdvisorSupervisor } from "./review-session.js";
++import { readAdvisorStatus } from "./tools/status.js";
 +
 +type Editor = Parameters<Parameters<NativeContext["command"]["transform"]>[0]>[0];
 +export type SuperviseCommand = Parameters<Editor["add"]>[0];
 +
 +/** Activation metadata follows the genuine user prompt through queue/delivery. */
-+export function createSuperviseCommand(context: Pick<NativeContext, "session">): SuperviseCommand {
++export function createSuperviseCommand(context: Pick<NativeContext, "session">, supervisor: AdvisorSupervisor): SuperviseCommand {
 +  return {
 +    name: "supervise",
-+    description: "Run a normal task prompt with independent supervision: /supervise <task>.",
++    description: "Supervision: /supervise <task>, /supervise status, or /supervise stop.",
 +    async execute(input) {
-+      if (!input.prompt.text.trim()) throw new Error("Usage: /supervise <task to supervise>");
++      const argument = input.prompt.text.trim();
++      if (!argument) throw new Error("Usage: /supervise <task | status | stop>");
++      if (argument === "status" || argument === "stop") {
++        let text: string;
++        if (argument === "status") {
++          text = (await readAdvisorStatus(supervisor, input.sessionID, supervisor.signal, "text")).content;
++        } else {
++          await (await supervisor.session(input.sessionID)).stop();
++          text = "Supervision stopped for this session. The coding agent is unaffected. " +
++            "Use /supervise <task> to re-enable.";
++        }
++        // Synthetic text is model-facing; the terminal displays description.
++        await context.session.synthetic({
++          sessionID: input.sessionID, text, description: text,
++          metadata: { advisor: true, role: argument === "status" ? "status" : "control" },
++          resume: false, delivery: "queue",
++        });
++        return;
++      }
++      const state = await (await supervisor.session(input.sessionID)).store.load();
 +      await context.session.prompt({
 +        sessionID: input.sessionID,
 +        ...input.prompt,
 +        delivery: input.delivery,
-+        metadata: { advisorSupervise: true },
++        metadata: { advisorSupervise: true,
++          ...(state.activation.manualStop === null ? {} : { advisorResume: state.activation.manualStop }) },
 +      });
 +    },
 +  };
 +}
 diff --git a/src/activation.ts b/src/activation.ts
 new file mode 100644
-index 0000000..adc26c6
+index 0000000..f0d1a1a
 --- /dev/null
 +++ b/src/activation.ts
 @@ -0,0 +1,62 @@
@@ -109,6 +178,8 @@ index 0000000..adc26c6
 +
 +export interface ActivationState {
 +  active: boolean;
++  /** Opt-out identity; only a command issued after this stop may re-enable. */
++  manualStop: string | null;
 +  source: { kind: "command" | "router"; messageID: string } | null;
 +  lastInput: string | null;
 +  lastDelivered: string | null;
@@ -119,7 +190,7 @@ index 0000000..adc26c6
 +}
 +
 +export function emptyActivation(): ActivationState {
-+  return { active: false, source: null, lastInput: null, lastDelivered: null,
++  return { active: false, manualStop: null, source: null, lastInput: null, lastDelivered: null,
 +    decision: "Inactive; automatic routing is disabled by default", setup: "none", closing: false,
 +    details: { checks: [], progress: "", blockers: [] } };
 +}
@@ -135,12 +206,10 @@ index 0000000..adc26c6
 +    if (auto.systemPrompt !== undefined && (typeof auto.systemPrompt !== "string" || auto.systemPrompt.length > 12000)) {
 +      throw new Error("Routing systemPrompt must be bounded text");
 +    }
-+    const timeout = auto.timeoutMs ?? 1500;
 +    const budget = auto.maxInputChars ?? 8000;
-+    if (!Number.isInteger(timeout) || timeout < 100 || timeout > 10000 ||
-+        !Number.isInteger(budget) || budget < 1 || budget > 60000) throw new Error("Invalid routing timeout/input budget");
++    if (!Number.isInteger(budget) || budget < 1 || budget > 60000) throw new Error("Invalid routing input budget");
 +    if (!text.trim() || text.length > budget) throw new Error("Routing input is empty or exceeds its budget");
-+    const signal = AbortSignal.any([parent, AbortSignal.timeout(timeout)]);
++    const signal = parent;
 +    const response = await complete({
 +      model: Model.Ref.parse(auto.model), signal, maxTokens: 64,
 +      messages: [
@@ -158,17 +227,54 @@ index 0000000..adc26c6
 +  }
 +}
 diff --git a/src/config.ts b/src/config.ts
-index b2024d7..a9717c3 100644
+index b2024d7..e8a8672 100644
 --- a/src/config.ts
 +++ b/src/config.ts
-@@ -80,6 +80,7 @@ export function loadAdvisorConfig(options?: Record<string, unknown>): AdvisorCon
+@@ -61,14 +61,13 @@ export function loadAdvisorConfig(options?: Record<string, unknown>): AdvisorCon
+     console.warn("[advisor] consult.includeContextMessages is deprecated and ignored; consultation uses shared goal/plan context.");
+   }
+ 
+-  return {
++  const config: AdvisorConfig = {
+     enabled: true,
+     reviewMode: "step",
+     reviewInterval: 1,
+     maxToolSteps: 3,
+     maxNotesPerUpdate: 3,
+     immuneTurns: 3,
+-    timeoutMs: 25000,
+     tools: ["read", "grep", "glob"],
+     requireEvidence: true,
+     showClean: false,
+@@ -80,7 +79,12 @@ export function loadAdvisorConfig(options?: Record<string, unknown>): AdvisorCon
      ...fileConfig,
      ...overrides,
      consult: { ...fileConfig.consult, ...overrides?.consult },
 +    activation: { auto: { enabled: false, ...fileConfig.activation?.auto, ...overrides?.activation?.auto } },
    };
++  // Old settings must not silently reinstate plugin-imposed deadlines.
++  delete config.timeoutMs;
++  delete config.activation?.auto?.timeoutMs;
++  return config;
  }
  
+ /** Resolve the background watchdog model. */
+@@ -90,7 +94,6 @@ export function resolveWatchdog(config: AdvisorConfig, model: ModelReference): R
+     model,
+     systemPrompt: config.systemPrompt || WATCHDOG_SYSTEM_PROMPT,
+     maxToolSteps: Math.min(5, Math.max(1, config.maxToolSteps ?? 3)),
+-    timeoutMs: config.timeoutMs ?? 25000,
+     tools: config.tools ?? ["read", "grep", "glob"],
+     maxTokens: config.maxTokens,
+   };
+@@ -104,7 +107,6 @@ export function resolveConsult(config: AdvisorConfig, model: ModelReference): Re
+     model,
+     systemPrompt: consult.systemPrompt || CONSULT_SYSTEM_PROMPT,
+     maxToolSteps: 0,
+-    timeoutMs: config.timeoutMs ?? 25000,
+     tools: [],
+     maxTokens: consult.maxTokens ?? config.maxTokens,
+   };
 diff --git a/src/context/build.ts b/src/context/build.ts
 index 135f693..883189f 100644
 --- a/src/context/build.ts
@@ -183,29 +289,41 @@ index 135f693..883189f 100644
      checklist ? `## Live checklist view [source=checklist:current; original=${checklist.sourceID}]\n${JSON.stringify(checklist.items)}\nThis is progress tracking, not proof that checks passed. A saved plan remains authoritative.` : "",
      "## New genuine user inputs requiring reconciliation", renderRecords(input.records),
 diff --git a/src/context/store.ts b/src/context/store.ts
-index 24c1637..eef3ba2 100644
+index 24c1637..4554baa 100644
 --- a/src/context/store.ts
 +++ b/src/context/store.ts
-@@ -1,6 +1,11 @@
+@@ -1,6 +1,16 @@
  import { HostAdapter, object } from "../host/adapter.js";
- import { initialContext, type SessionContext } from "./types.js";
+-import { initialContext, type SessionContext } from "./types.js";
++import { emptyStats, initialContext, type SessionContext } from "./types.js";
  import { realpathSync } from "node:fs";
 +import { emptyActivation } from "../activation.js";
 +
 +function migrated(value: unknown): unknown {
-+  return object(value).schema === 1 ? { ...object(value), schema: 2, activation: emptyActivation() } : value;
++  let state = object(value);
++  if (state.schema === 1) state = { ...state, schema: 2, activation: emptyActivation() };
++  if (state.schema !== 2) return value;
++  const activation = object(state.activation);
++  if (activation.manualStop === undefined) state = { ...state, activation: { ...activation, manualStop: null } };
++  return state.stats === undefined ? { ...state, stats: emptyStats() } : state;
 +}
  
  const queues = new Map<string, Promise<unknown>>();
  
-@@ -47,7 +52,16 @@ function valid(value: unknown): value is SessionContext {
+@@ -47,7 +57,22 @@ function valid(value: unknown): value is SessionContext {
        return typeof item.id === "string" && typeof item.content === "string" &&
          ["pending", "in_progress", "completed", "cancelled"].includes(String(item.status));
      }));
 -  return state.schema === 1 && typeof state.sessionID === "string" && typeof state.projectID === "string" &&
 +  const activation = object(state.activation);
 +  const details = object(activation.details);
++  const stats = object(state.stats);
 +  return state.schema === 2 && typeof activation.active === "boolean" && typeof activation.closing === "boolean" &&
++    (stats.since === null || (typeof stats.since === "number" && Number.isFinite(stats.since) && stats.since >= 0)) &&
++    ["reviews", "messagesReviewed", "interventions", "wakeUps"].every((key) =>
++      typeof stats[key] === "number" && Number.isSafeInteger(stats[key]) && (stats[key] as number) >= 0) &&
++    (stats.wakeUps as number) <= (stats.interventions as number) &&
++    (activation.manualStop === null || typeof activation.manualStop === "string") &&
 +    ["none", "pending", "requested", "ready"].includes(String(activation.setup)) &&
 +    (activation.source === null || (["command", "router"].includes(String(object(activation.source).kind)) &&
 +      typeof object(activation.source).messageID === "string")) &&
@@ -216,7 +334,7 @@ index 24c1637..eef3ba2 100644
      typeof state.directory === "string" && Number.isInteger(state.revision) && Number.isInteger(state.generation) &&
      typeof state.paused === "boolean" && typeof state.reconciled === "boolean" && typeof state.initialized === "boolean" &&
      typeof state.monitoringSince === "number" && typeof state.pauseAt === "number" && typeof state.userTurn === "number" &&
-@@ -76,7 +90,7 @@ export class ContextStore {
+@@ -76,7 +101,7 @@ export class ContextStore {
    }
  
    async load(): Promise<SessionContext> {
@@ -225,7 +343,7 @@ index 24c1637..eef3ba2 100644
      if (value === undefined) return initialContext(this.sessionID, this.projectID, this.directory);
      if (!valid(value)) throw new Error("Stored advisor context is corrupt or has an unsupported schema");
      if (value.sessionID !== this.sessionID || value.projectID !== this.projectID || value.directory !== this.directory) {
-@@ -112,7 +126,7 @@ export class ContextStore {
+@@ -112,7 +137,7 @@ export class ContextStore {
        throw new Error("Native session identity does not authorize this worktree relocation");
      }
      await serialized(this.key, async () => {
@@ -234,16 +352,16 @@ index 24c1637..eef3ba2 100644
        if (value === undefined) return;
        if (!valid(value) || value.sessionID !== this.sessionID || value.projectID !== this.projectID) {
          throw new Error("Cannot relocate corrupt or unrelated session context");
-@@ -122,6 +136,7 @@ export class ContextStore {
+@@ -122,6 +147,7 @@ export class ContextStore {
        state.directory = this.directory; state.generation += 1; state.revision += 1;
        state.paused = true; state.pauseAt = Date.now(); state.pauseSource = "control:location-changed";
        state.plan = null; state.initialized = false; state.monitoringBoundary = null;
-+      state.activation = emptyActivation();
++      state.activation = { ...emptyActivation(), manualStop: state.activation.manualStop };
        state.lastResult = "Location changed: reattach the plan; earlier work is outside this monitoring boundary";
        await this.host.writeState(this.key, state);
      });
 diff --git a/src/context/types.ts b/src/context/types.ts
-index 44c5050..6bd4872 100644
+index 44c5050..dd6ad99 100644
 --- a/src/context/types.ts
 +++ b/src/context/types.ts
 @@ -1,4 +1,5 @@
@@ -252,24 +370,38 @@ index 44c5050..6bd4872 100644
  
  export interface Constraint {
    id: string;
-@@ -43,7 +44,7 @@ export interface PublicRecord {
+@@ -42,8 +43,20 @@ export interface PublicRecord {
+   checklist?: Array<{ id: string; content: string; status: string }>;
  }
  
++export interface ReviewStats {
++  since: number | null;
++  reviews: number;
++  messagesReviewed: number;
++  interventions: number;
++  wakeUps: number;
++}
++
++export function emptyStats(): ReviewStats {
++  return { since: null, reviews: 0, messagesReviewed: 0, interventions: 0, wakeUps: 0 };
++}
++
  export interface SessionContext {
 -  schema: 1;
 +  schema: 2;
    sessionID: string;
    projectID: string;
    directory: string;
-@@ -75,6 +76,7 @@ export interface SessionContext {
+@@ -75,6 +88,8 @@ export interface SessionContext {
    openAdvice: AdviceNote[];
    checklist: { sourceID: string; items: NonNullable<PublicRecord["checklist"]> } | null;
    immuneUntilUserTurn: number;
 +  activation: ActivationState;
++  stats: ReviewStats;
  }
  
  export function emptyCheckpoint(): Checkpoint {
-@@ -87,12 +89,13 @@ export function emptyGoal(): Goal {
+@@ -87,12 +102,13 @@ export function emptyGoal(): Goal {
  
  export function initialContext(sessionID: string, projectID: string, directory: string): SessionContext {
    return {
@@ -281,11 +413,72 @@ index 44c5050..6bd4872 100644
      reconciled: false, monitoringSince: Date.now(), initialized: false,
      userTurn: 0, wakes: 0, seenHashes: [], appliedGoalEdits: [], gaps: [], lastResult: "Not reviewed",
      openAdvice: [], checklist: null, immuneUntilUserTurn: 0,
-+    activation: emptyActivation(),
++    activation: emptyActivation(), stats: emptyStats(),
    };
  }
+diff --git a/src/delivery.ts b/src/delivery.ts
+index d6a4bc3..f937277 100644
+--- a/src/delivery.ts
++++ b/src/delivery.ts
+@@ -52,6 +52,7 @@ export async function deliverNotes(
+   client: SessionClientLike,
+   instructions = { put: putAdvisorInstruction, remove: removeAdvisorInstruction },
+   guard?: (waking: boolean, item?: AdviceNote) => Promise<boolean>,
++  delivered?: (count: number, waking: boolean) => Promise<void>,
+ ): Promise<void> {
+   const blockers = notes.filter((n) => n.severity === "blocker");
+   const nonBlockers = notes.filter((n) => n.severity !== "blocker");
+@@ -62,6 +63,7 @@ export async function deliverNotes(
+     if (guard && !await guard(false)) return;
+     const instructionBody = attached.join("\n\n");
+     await instructions.put(sessionID, instructionBody);
++    await delivered?.(nonBlockers.length, false);
+ 
+     // Keep inbox synthetic record for auditing without waking execution
+     for (const item of nonBlockers) {
+@@ -91,7 +93,10 @@ export async function deliverNotes(
+     const allowedWake = !guard || await guard(true, item);
+     if (!allowedWake) {
+       attached.push(formattedText);
+-      if (!guard || await guard(false, item)) await instructions.put(sessionID, attached.join("\n\n"));
++      if (!guard || await guard(false, item)) {
++        await instructions.put(sessionID, attached.join("\n\n"));
++        await delivered?.(1, false);
++      }
+       continue;
+     }
+ 
+@@ -106,6 +111,7 @@ export async function deliverNotes(
+         sessionID,
+         attached.join("\n\n")
+       );
++      await delivered?.(1, false);
+       await client.session.synthetic({
+         sessionID,
+         text: `${formattedText}\n  (auto-wake suppressed by circuit breaker until the next user message)`,
+@@ -127,6 +133,7 @@ export async function deliverNotes(
+       });
+       state.consecutiveAdvisorTurns += 1;
+       state.immuneUntilUserTurn = state.userTurnCount + (config.immuneTurns ?? 3);
++      await delivered?.(1, true);
+       console.log(`[advisor] Waking blocker delivered to ${sessionID}.`);
+     } catch (err: unknown) {
+       console.error(`[advisor] Failed to deliver waking prompt:`, err);
+diff --git a/src/host/adapter.ts b/src/host/adapter.ts
+index 725451a..1ac691b 100644
+--- a/src/host/adapter.ts
++++ b/src/host/adapter.ts
+@@ -28,7 +28,7 @@ export const cliBridge: ApiBridge = (verb, path, body, signal) => new Promise((r
+   if (signal?.aborted) { reject(signal.reason); return; }
+   const args = ["api", verb.toLowerCase(), path];
+   if (body !== undefined) args.push("--data", JSON.stringify(body));
+-  execFile("opencode", args, { signal, timeout: 30000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
++  execFile("opencode", args, { signal, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+     if (error) {
+       reject(new Error(`OpenCode API ${verb} ${path.split("?")[0]} unavailable (${String(error.code ?? error.name)})`));
+       return;
 diff --git a/src/index.ts b/src/index.ts
-index 121cdf4..f84f101 100644
+index 121cdf4..364d39d 100644
 --- a/src/index.ts
 +++ b/src/index.ts
 @@ -8,6 +8,7 @@ import { createOpenCodeCompletion } from "./llm.js";
@@ -301,7 +494,7 @@ index 121cdf4..f84f101 100644
      };
      const supervisor = new AdvisorSupervisor(pluginCtx, observerDeps, abortController.signal);
 +    if (ctx.command?.transform) {
-+      const registration = await ctx.command.transform((editor) => editor.add(createSuperviseCommand(ctx)));
++      const registration = await ctx.command.transform((editor) => editor.add(createSuperviseCommand(ctx, supervisor)));
 +      disposers.push(() => registration.dispose());
 +    } else {
 +      console.warn("[advisor] Native command registration unavailable; /supervise is not registered.");
@@ -323,10 +516,12 @@ index 121cdf4..f84f101 100644
        });
        disposers.push(() => registration.dispose());
 diff --git a/src/review-session.ts b/src/review-session.ts
-index eda7633..ce005a2 100644
+index eda7633..b6869a2 100644
 --- a/src/review-session.ts
 +++ b/src/review-session.ts
-@@ -2,7 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
+@@ -1,8 +1,9 @@
+ import { readFileSync, realpathSync } from "node:fs";
++import { randomUUID } from "node:crypto";
  import { HostAdapter, object } from "./host/adapter.js";
  import { ContextStore, serialized } from "./context/store.js";
  import { assembleContext, type ContextBundle } from "./context/build.js";
@@ -335,7 +530,7 @@ index eda7633..ce005a2 100644
  import { goalSession } from "./context/goals.js";
  import { loadPlan, planVersionsCurrent, refreshPlanSnapshots } from "./context/plans.js";
  import { skillContracts } from "./context/contracts.js";
-@@ -16,6 +16,7 @@ import type { ChatCompletion } from "./llm.js";
+@@ -16,6 +17,7 @@ import type { ChatCompletion } from "./llm.js";
  import type { PublicRecord, SessionContext } from "./context/types.js";
  import { emptyCheckpoint, emptyGoal } from "./context/types.js";
  import type { ConsultContext } from "./tools/consult.js";
@@ -343,7 +538,7 @@ index eda7633..ce005a2 100644
  
  export interface SupervisorDeps {
    config: AdvisorConfig;
-@@ -44,6 +45,7 @@ export class ReviewSession {
+@@ -44,6 +46,7 @@ export class ReviewSession {
    private timer?: ReturnType<typeof setTimeout>;
    private running?: Promise<ContextBundle | undefined>;
    private abort?: AbortController;
@@ -351,7 +546,7 @@ index eda7633..ce005a2 100644
    private epoch = 0;
    private dirtyInput = false;
    private dirtyWork = false;
-@@ -59,9 +61,10 @@ export class ReviewSession {
+@@ -59,9 +62,10 @@ export class ReviewSession {
      private readonly rootSignal: AbortSignal,
    ) {}
  
@@ -363,7 +558,7 @@ index eda7633..ce005a2 100644
    }
  
    request(input: boolean, work: boolean, immediate = false): void {
-@@ -103,9 +106,10 @@ export class ReviewSession {
+@@ -103,9 +107,10 @@ export class ReviewSession {
      reason: string,
      edit?: (state: SessionContext) => void,
      clearAdvice = true,
@@ -375,7 +570,7 @@ index eda7633..ce005a2 100644
      this.retry = 0;
      const state = await this.store.update((state) => {
        state.generation += 1;
-@@ -139,6 +143,9 @@ export class ReviewSession {
+@@ -139,6 +144,9 @@ export class ReviewSession {
      plan.text += `\n\n## Applicable installed workflow contracts (apply only to the authorized task)\n${contracts.text}`;
      plan.gaps.push(...contracts.gaps);
      if (state.pendingInput.length) plan.gaps.push("User/control input is queued but not yet delivered");
@@ -385,10 +580,24 @@ index eda7633..ce005a2 100644
      const prior: PublicRecord[] = [];
      for (const id of state.pendingIntentSources) {
        if (work.records.some((row) => row.id === id) || input.records.some((row) => row.id === id)) continue;
-@@ -152,6 +159,27 @@ export class ReviewSession {
+@@ -152,6 +160,41 @@ export class ReviewSession {
      return bundle;
    }
  
++  async stop(): Promise<void> {
++    await this.invalidate("Supervision stopped manually", (state) => {
++      state.activation.active = false;
++      state.activation.manualStop = randomUUID();
++      state.activation.setup = "none";
++      state.activation.closing = false;
++      state.activation.decision = "Manually stopped; use /supervise <task> to re-enable";
++      state.lastResult = state.activation.decision;
++    });
++    if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
++    this.dirtyInput = false; this.dirtyWork = false;
++    this.lastError = null;
++  }
++
 +  async preparePrimaryContext(append: (part: { type: "text"; text: string }) => void): Promise<void> {
 +    const page = await this.store.host.page(this.store.sessionID, undefined, this.rootSignal);
 +    const latest = page.data.find((row) => row.type === "user" && object(row.metadata).advisor !== true);
@@ -413,7 +622,7 @@ index eda7633..ce005a2 100644
    async consultationContext(signal: AbortSignal): Promise<ConsultContext> {
      signal.throwIfAborted();
      while (this.running) {
-@@ -164,7 +192,7 @@ export class ReviewSession {
+@@ -164,7 +207,7 @@ export class ReviewSession {
      const pending = (async () => {
        let bundle = await this.snapshot(signal);
        if (bundle.input.records.length && !bundle.state.pendingInput.length) {
@@ -422,7 +631,7 @@ index eda7633..ce005a2 100644
          bundle = await this.snapshot(signal);
        }
        return bundle;
-@@ -192,7 +220,68 @@ export class ReviewSession {
+@@ -192,14 +235,84 @@ export class ReviewSession {
      };
    }
  
@@ -439,6 +648,8 @@ index eda7633..ce005a2 100644
 +      const message = await this.store.host.getMessage(state.sessionID, messageID, this.rootSignal);
 +      if (message.type !== "user" || object(message.metadata).advisor === true) return;
 +      const explicit = object(message.metadata).advisorSupervise === true;
++      if (state.activation.manualStop !== null &&
++          (!explicit || object(message.metadata).advisorResume !== state.activation.manualStop)) return;
 +      await this.store.update((next) => {
 +        next.activation.lastInput = messageID;
 +        if (explicit && next.activation.active) {
@@ -456,6 +667,7 @@ index eda7633..ce005a2 100644
 +        const updated = await this.store.update((next) => {
 +          signal.throwIfAborted();
 +          if (this.closed || next.activation.lastInput !== messageID || next.pendingInput.length ||
++              next.activation.manualStop !== state.activation.manualStop ||
 +              (next.activation.lastDelivered && next.activation.lastDelivered !== messageID)) return;
 +          next.activation.decision = result.reason;
 +          if (!result.selected) return;
@@ -469,6 +681,7 @@ index eda7633..ce005a2 100644
 +            next.pendingIntentSources = [];
 +          }
 +          next.activation.active = true;
++          next.activation.manualStop = null;
 +          next.activation.closing = false;
 +          next.activation.source = { kind: explicit ? "command" : "router", messageID };
 +          // A context report may arrive while the router is running.
@@ -492,8 +705,8 @@ index eda7633..ce005a2 100644
      const epoch = this.epoch;
      const abort = new AbortController(); this.abort = abort;
      const stop = () => abort.abort(this.rootSignal.reason);
-@@ -200,6 +289,12 @@ export class ReviewSession {
-     const timeout = setTimeout(() => abort.abort(new Error("Advisor pass timed out")), this.deps.config.timeoutMs ?? 25000);
+     this.rootSignal.addEventListener("abort", stop, { once: true });
+-    const timeout = setTimeout(() => abort.abort(new Error("Advisor pass timed out")), this.deps.config.timeoutMs ?? 25000);
      let bundle: ContextBundle | undefined;
      try {
 +      const activation = (await this.store.load()).activation;
@@ -505,7 +718,7 @@ index eda7633..ce005a2 100644
        bundle = await this.snapshot(abort.signal);
        const state = bundle.state;
        if (state.pendingInput.length) return bundle;
-@@ -208,9 +303,9 @@ export class ReviewSession {
+@@ -208,9 +321,9 @@ export class ReviewSession {
        }
        const initial = !state.initialized;
        const hasWork = bundle.work.records.some((row) => row.kind === "assistant" || row.kind === "tool");
@@ -517,7 +730,7 @@ index eda7633..ce005a2 100644
        const session = goalSession(this.store, bundle, abort.signal);
        const current = async () => {
          abort.signal.throwIfAborted();
-@@ -264,6 +359,11 @@ export class ReviewSession {
+@@ -264,6 +377,11 @@ export class ReviewSession {
            const checklist = bundle!.work.records.filter((row) => row.checklist).at(-1);
            if (checklist) next.checklist = { sourceID: checklist.id, items: checklist.checklist! };
            next.lastResult = initial ? "Goal initialized; work monitoring starts at this activation boundary" : "Goal reconciled; pending work not consumed";
@@ -529,7 +742,19 @@ index eda7633..ce005a2 100644
            if (initial && !bundle!.input.hasMore) {
              next.monitoringBoundary = bundle!.work.next;
              next.reviewBaseGoal = structuredClone(next.goal);
-@@ -297,6 +397,15 @@ export class ReviewSession {
+@@ -283,6 +401,11 @@ export class ReviewSession {
+       await current();
+       await this.store.update((next) => {
+         if (!bundle!.gaps.length) {
++          next.stats.since ??= Date.now();
++          next.stats.reviews += 1;
++          next.stats.messagesReviewed += new Set(bundle!.work.records
++            .filter((row) => row.kind === "assistant" || row.kind === "tool")
++            .map((row) => row.messageID)).size;
+           next.work = bundle!.work.next;
+           next.monitoringBoundary = null;
+           if (!bundle!.work.hasMore) {
+@@ -297,6 +420,15 @@ export class ReviewSession {
          next.gaps = bundle!.gaps;
          next.lastResult = bundle!.gaps.length ? "Partial review: required context is unavailable"
            : outcome.notes.length ? "Reviewed with verified findings" : "Reviewed: no supported findings";
@@ -545,7 +770,15 @@ index eda7633..ce005a2 100644
        }, state.generation);
        if (bundle.work.hasMore && !bundle.gaps.length) this.request(false, true, true);
        return bundle;
-@@ -334,7 +443,7 @@ export class ReviewSession {
+@@ -309,7 +441,6 @@ export class ReviewSession {
+       }
+       return bundle;
+     } finally {
+-      clearTimeout(timeout);
+       this.rootSignal.removeEventListener("abort", stop);
+       if (this.abort === abort) this.abort = undefined;
+     }
+@@ -334,7 +465,7 @@ export class ReviewSession {
      const guard = async (waking: boolean, note?: AdviceNote) => {
        await current();
        const latest = await this.store.load();
@@ -554,7 +787,23 @@ index eda7633..ce005a2 100644
        if (!waking) return true;
        if (!complete || !note?.verified || !note.intervention || !latest.reconciled || bundle.work.hasMore ||
            latest.goal.mode !== "implementation" || !latest.goal.authorizationSources.length || latest.wakes >= 1) return false;
-@@ -397,13 +506,33 @@ export class ReviewSession {
+@@ -359,7 +490,14 @@ export class ReviewSession {
+           if (this.deps.clearInstruction) await this.deps.clearInstruction(state.sessionID);
+           else await this.store.host.instruction(state.sessionID);
+         },
+-      }, guard);
++      }, guard, async (count, waking) => {
++        await this.store.update((next) => {
++          if (this.closed || this.rootSignal.aborted) throw new Error("Advisor location closed before recording delivery");
++          next.stats.since ??= Date.now();
++          next.stats.interventions += count;
++          if (waking) next.stats.wakeUps += count;
++        });
++      });
+       await current();
+       await this.store.update((next) => { next.openAdvice = checked; }, state.generation);
+     });
+@@ -397,13 +535,33 @@ export class ReviewSession {
      }
      if (event.type === "session.inbox.delivered") {
        const id = String(data.inboxID ?? "");
@@ -594,7 +843,7 @@ index eda7633..ce005a2 100644
        return;
      }
      if (event.type === "form.replied") {
-@@ -411,7 +540,7 @@ export class ReviewSession {
+@@ -411,7 +569,7 @@ export class ReviewSession {
          state.reconciled = false;
          state.gaps = [...state.gaps.filter((gap) => !gap.startsWith("Awaiting durable human answer")), "Awaiting durable human answer projection"];
        });
@@ -603,11 +852,11 @@ index eda7633..ce005a2 100644
        return;
      }
      if (event.type.startsWith("session.revert.")) {
-@@ -424,11 +553,13 @@ export class ReviewSession {
+@@ -424,11 +582,13 @@ export class ReviewSession {
          state.plan = null; state.suspended = []; state.initialized = false;
          state.gaps = [];
          state.lastResult = "History changed: reconstruct intent from the host-projected public history";
-+        state.activation = emptyActivation();
++        state.activation = { ...emptyActivation(), manualStop: state.activation.manualStop };
        });
        return;
      }
@@ -617,7 +866,7 @@ index eda7633..ce005a2 100644
        if (this.running) {
          await this.invalidate("New completed activity invalidated the captured review", undefined, false);
        }
-@@ -477,7 +608,14 @@ export class AdvisorSupervisor {
+@@ -477,7 +637,14 @@ export class AdvisorSupervisor {
    async getStore(sessionID: string): Promise<ContextStore> { return (await this.session(sessionID)).store; }
  
    async invalidate(sessionID: string): Promise<void> {
@@ -844,7 +1093,7 @@ index 0000000..604a1c4
 +});
 diff --git a/src/test/activation-command.test.ts b/src/test/activation-command.test.ts
 new file mode 100644
-index 0000000..2ad9a46
+index 0000000..651a279
 --- /dev/null
 +++ b/src/test/activation-command.test.ts
 @@ -0,0 +1,131 @@
@@ -873,7 +1122,7 @@ index 0000000..2ad9a46
 +test("/supervise forwards the normal user prompt exactly once, with attachments/delivery and no model switch", async () => {
 +  const f = fixture();
 +  try {
-+    const command = createSuperviseCommand(f.context as unknown as NativeContext);
++    const command = createSuperviseCommand(f.context as unknown as NativeContext, f.supervisor);
 +    const input = { sessionID: "ses_command", prompt: {
 +      text: "Implement plan 34, preserving local files.\nKeep this wording.",
 +      files: [{ uri: "file:///workspace/context.md", name: "context.md" }],
@@ -981,7 +1230,7 @@ index 0000000..2ad9a46
 +});
 diff --git a/src/test/activation-workflow.test.ts b/src/test/activation-workflow.test.ts
 new file mode 100644
-index 0000000..50a1977
+index 0000000..b66c7d2
 --- /dev/null
 +++ b/src/test/activation-workflow.test.ts
 @@ -0,0 +1,145 @@
@@ -1036,7 +1285,7 @@ index 0000000..50a1977
 +      const before = requests.length;
 +      assert.equal(before, via === "router" ? 1 : 0);
 +      if (via === "command") {
-+        const command = createSuperviseCommand(context as unknown as NativeContext);
++        const command = createSuperviseCommand(context as unknown as NativeContext, supervisor);
 +        await command.execute({ sessionID: "ses_work", prompt: { text: "Implement the module and run its checks." },
 +          delivery: "queue" } as unknown as Parameters<SuperviseCommand["execute"]>[0]);
 +        assert.equal(requests.length, before);
@@ -1132,10 +1381,10 @@ index 0000000..50a1977
 +});
 diff --git a/src/test/activation.test.ts b/src/test/activation.test.ts
 new file mode 100644
-index 0000000..7e9bde9
+index 0000000..178448d
 --- /dev/null
 +++ b/src/test/activation.test.ts
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,211 @@
 +import test from "node:test";
 +import assert from "node:assert/strict";
 +import { routeMessage } from "../activation.js";
@@ -1211,8 +1460,7 @@ index 0000000..7e9bde9
 +  let calls = 0;
 +  const root = new AbortController();
 +  const complete = async () => { calls++; return { message: { role: "assistant" as const, content: '{"supervise":"yes"}' } }; };
-+  for (const auto of [{ enabled: true }, { enabled: true, model: "openai/cheap", timeoutMs: 0 },
-+    { enabled: true, model: "openai/cheap", maxInputChars: 2 }]) {
++  for (const auto of [{ enabled: true }, { enabled: true, model: "openai/cheap", maxInputChars: 2 }]) {
 +    const decision = await routeMessage({ activation: { auto } }, "Implement this.", complete, root.signal);
 +    assert.equal(decision.selected, false); assert.match(decision.reason, /unavailable/);
 +  }
@@ -1246,18 +1494,18 @@ index 0000000..7e9bde9
 +  } finally { root.abort(); }
 +});
 +
-+test("native router deadline stops waiting even when generation ignores cancellation", async () => {
++test("native router stops on explicit cancellation even when generation ignores it", async () => {
 +  const f = fakeHost();
-+  f.context.generate.text = async () => new Promise(() => {});
++  let entered!: () => void;
++  const started = new Promise<void>((resolve) => { entered = resolve; });
++  f.context.generate.text = async () => { entered(); return new Promise(() => {}); };
 +  const root = new AbortController();
-+  const pending = routeMessage({ activation: { auto: { enabled: true, model: "openai/cheap", timeoutMs: 100 } } },
++  const pending = routeMessage({ activation: { auto: { enabled: true, model: "openai/cheap" } } },
 +    "Implement this.", createOpenCodeCompletion(f.context), root.signal);
-+  // Keep the test's own bounded cancellation referenced; AbortSignal.timeout is unref'ed.
-+  const timer = setTimeout(() => root.abort(), 300);
-+  try {
-+    const result = await pending;
-+    assert.equal(result.selected, false); assert.match(result.reason, /unavailable/);
-+  } finally { clearTimeout(timer); }
++  await started;
++  root.abort(new Error("User cancelled routing"));
++  const result = await pending;
++  assert.equal(result.selected, false); assert.match(result.reason, /User cancelled routing/);
 +});
 +
 +test("schema-one stored contexts migrate inactive without losing goal/pause/coverage or writing on read", async () => {
@@ -1309,6 +1557,149 @@ index 0000000..7e9bde9
 +    assert.equal((await session.store.load()).activation.active, false);
 +  } finally { f.root.abort(); }
 +});
++
++test("older schema-two activation migrates manual opt-out read-only and rejects corrupt stop state", async () => {
++  const f = fixture();
++  try {
++    const session = await f.supervisor.session("ses_before_manual_stop");
++    const prior = await session.store.load();
++    prior.goal.objective = "Keep the current goal"; prior.paused = true; prior.work.anchor = "old";
++    const legacy = JSON.parse(JSON.stringify(prior));
++    delete legacy.activation.manualStop;
++    f.storage.set(session.store.key, legacy);
++    const loaded = await session.store.load();
++    assert.equal(loaded.activation.manualStop, null);
++    assert.equal(loaded.goal.objective, prior.goal.objective);
++    assert.equal(loaded.paused, true); assert.deepEqual(loaded.work, prior.work);
++    assert.equal(Object.hasOwn((f.storage.get(session.store.key) as typeof prior).activation, "manualStop"), false);
++    legacy.activation.manualStop = 3;
++    await assert.rejects(session.store.load(), /corrupt/);
++  } finally { f.root.abort(); }
++});
++
++test("manual opt-out survives history revert and session relocation without a router call", async () => {
++  const f = fixture({ activation: { auto: { enabled: true, model: "openai/cheap" } } });
++  try {
++    const session = await f.supervisor.session("ses_stopped");
++    f.messages.set("ses_stopped", [user("u1", "Implement a task.")]);
++    await session.stop();
++    const token = (await session.store.load()).activation.manualStop;
++    assert.equal(typeof token, "string");
++    await session.handle({ type: "session.revert.applied" });
++    assert.equal((await session.store.load()).activation.manualStop, token);
++    await session.considerActivation("u1");
++    assert.equal(f.requests.length, 0);
++    const moved = await session.store.load(); moved.directory = "/prior/worktree";
++    f.storage.set(session.store.key, moved);
++    await session.store.relocate();
++    assert.equal((await session.store.load()).activation.manualStop, token);
++    assert.equal((await session.store.load()).activation.active, false);
++  } finally { f.root.abort(); }
++});
+diff --git a/src/test/cancellation-only.test.ts b/src/test/cancellation-only.test.ts
+new file mode 100644
+index 0000000..789db95
+--- /dev/null
++++ b/src/test/cancellation-only.test.ts
+@@ -0,0 +1,98 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import childProcess, { type ChildProcess } from "node:child_process";
++import { syncBuiltinESMExports } from "node:module";
++import { routeMessage } from "../activation.js";
++import { loadAdvisorConfig, resolveConsult, resolveWatchdog } from "../config.js";
++import { cliBridge } from "../host/adapter.js";
++import { createOpenCodeCompletion } from "../llm.js";
++import { createConsultTool } from "../tools/consult.js";
++import { fakeHost } from "./support/host.js";
++
++function deferred<T>() {
++  let resolve!: (value: T) => void;
++  const promise = new Promise<T>((done) => { resolve = done; });
++  return { promise, resolve };
++}
++
++const selected = { providerID: "openai", id: "selected", variant: "high" };
++
++test("router creates no deadline and ignores legacy timeout settings", async (t) => {
++  const deadlines: number[] = [];
++  t.mock.method(AbortSignal, "timeout", (ms: number) => {
++    deadlines.push(ms); return new AbortController().signal;
++  });
++  const root = new AbortController();
++  for (const auto of [{ enabled: true, model: "openai/router" },
++    { enabled: true, model: "openai/router", timeoutMs: 1 },
++    { enabled: true, model: "openai/router", timeoutMs: 0 }]) {
++    const result = await routeMessage({ activation: { auto } }, "Implement the task.", async (input) => {
++      assert.equal(input.signal, root.signal);
++      return { message: { role: "assistant", content: '{"supervise":true}' } };
++    }, root.signal);
++    assert.equal(result.selected, true);
++  }
++  assert.deepEqual(deadlines, []);
++});
++
++test("consultation waits for its result without allocating a deadline", async (t) => {
++  const deadlines: number[] = [];
++  t.mock.method(AbortSignal, "timeout", (ms: number) => {
++    deadlines.push(ms); return new AbortController().signal;
++  });
++  const f = fakeHost(); const root = new AbortController();
++  const entered = deferred<void>(); const response = deferred<{ text: string }>();
++  f.context.generate.text = async () => { entered.resolve(); return response.promise; };
++  const tool = createConsultTool({
++    resolveConsult: async () => resolveConsult({ timeoutMs: 1 }, selected),
++    getReviewContext: async () => ({ text: "Actual task context", gaps: [], checkCurrent: async () => {} }),
++    complete: createOpenCodeCompletion(f.context),
++  });
++  const pending = tool.execute({ question: "Which approach?" }, { sessionID: "ses_one", signal: root.signal });
++  try {
++    await entered.promise;
++    assert.deepEqual(deadlines, []);
++    response.resolve({ text: "The deliberate recommendation." });
++    assert.equal((await pending).content, "The deliberate recommendation.");
++  } finally { response.resolve({ text: "Cleanup" }); root.abort(); await pending; }
++});
++
++test("caller cancellation still stops consultation when the native generation host ignores it", async () => {
++  const f = fakeHost(); const root = new AbortController(); const entered = deferred<void>();
++  f.context.generate.text = async () => { entered.resolve(); return new Promise(() => {}); };
++  const tool = createConsultTool({
++    resolveConsult: async () => resolveConsult({}, selected),
++    getReviewContext: async () => ({ text: "Context", gaps: [], checkCurrent: async () => {} }),
++    complete: createOpenCodeCompletion(f.context),
++  });
++  const pending = tool.execute({ question: "Which approach?" }, { sessionID: "ses_one", signal: root.signal });
++  await entered.promise;
++  root.abort(new Error("User cancelled consultation"));
++  assert.match((await pending).content!, /User cancelled consultation/);
++});
++
++test("config and model resolution introduce no default or legacy advisor/router deadline", () => {
++  const config = loadAdvisorConfig({ timeoutMs: 1,
++    activation: { auto: { enabled: true, model: "openai/router", timeoutMs: 1 } } });
++  assert.equal(config.timeoutMs, undefined);
++  assert.equal(config.activation?.auto?.timeoutMs, undefined);
++  assert.equal(resolveWatchdog({ timeoutMs: 1 }, selected).timeoutMs, undefined);
++  assert.equal(resolveConsult({ timeoutMs: 1 }, selected).timeoutMs, undefined);
++  assert.equal(loadAdvisorConfig().timeoutMs, undefined);
++});
++
++test("native CLI bridge forwards cancellation but imposes no child-process deadline", async (t) => {
++  const root = new AbortController(); let calls = 0;
++  t.mock.method(childProcess, "execFile", ((_file: unknown, _args: unknown, options: object,
++    callback: (error: null, stdout: string) => void) => {
++    calls++;
++    assert.equal(Object.hasOwn(options, "timeout"), false);
++    assert.equal((options as { signal: AbortSignal }).signal, root.signal);
++    callback(null, '{"alive":true}');
++    return {} as ChildProcess;
++  }) as typeof childProcess.execFile);
++  syncBuiltinESMExports();
++  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
++  assert.deepEqual(await cliBridge("GET", "/api/config", undefined, root.signal), { alive: true });
++  assert.equal(calls, 1);
++});
 diff --git a/src/test/consult-context.test.ts b/src/test/consult-context.test.ts
 index 9e01651..a3895d3 100644
 --- a/src/test/consult-context.test.ts
@@ -1324,7 +1715,7 @@ index 9e01651..a3895d3 100644
    if (dispose) await dispose();
    assert.equal(calls, 0);
 diff --git a/src/test/review-lifecycle.test.ts b/src/test/review-lifecycle.test.ts
-index ea03668..104f06d 100644
+index ea03668..6d72d43 100644
 --- a/src/test/review-lifecycle.test.ts
 +++ b/src/test/review-lifecycle.test.ts
 @@ -23,6 +23,7 @@ async function fixture() {
@@ -1335,6 +1726,177 @@ index ea03668..104f06d 100644
      state.initialized = true; state.reconciled = true; state.goal.objective = "Implement the whole plan";
      state.goal.mode = "implementation"; state.goal.authorizationSources = ["m0/user"];
      state.goal.constraints = [{ id: "destination", text: "Use root", sources: ["m0/user"] }];
+@@ -60,6 +61,161 @@ function finding(id: string, note = "Use the requested root instead of data.") {
+   });
+ }
+ 
++for (const legacySetting of [false, true]) {
++  test(`review survives elapsed time without a deadline (${legacySetting ? "legacy timeout option" : "default config"})`, async (t) => {
++    const f = await fixture();
++    if (!legacySetting) f.deps.config = {};
++    t.mock.timers.enable({ apis: ["setTimeout"] });
++    let entered!: () => void; let release!: () => void; let reviewSignal!: AbortSignal;
++    const started = new Promise<void>((resolve) => { entered = resolve; });
++    const response = new Promise<void>((resolve) => { release = resolve; });
++    f.setComplete(async (input) => {
++      reviewSignal = input.signal; entered(); await response;
++      return { message: done() };
++    });
++    f.messages.get("ses_one")!.push(wrongMove("m1"));
++    const pending = f.session.flush(false);
++    try {
++      await started;
++      t.mock.timers.tick(120_000);
++      assert.equal(reviewSignal.aborted, false, "Elapsed time must not cancel a review");
++      release(); await pending;
++      assert.equal((await f.store.load()).work.anchor, "m1");
++      assert.equal((await stats(f)).reviews, 1);
++    } finally { release(); f.cleanup(); await pending; t.mock.timers.reset(); }
++  });
++}
++
++async function stats(f: Awaited<ReturnType<typeof fixture>>) {
++  const value = JSON.parse(JSON.stringify(await f.store.load())).stats;
++  assert.ok(value, "Persistent supervision statistics are missing");
++  return value;
++}
++
++test("statistics count completed message reviews, not unchanged replay or goal-only passes", async () => {
++  const f = await fixture();
++  try {
++    assert.deepEqual(await stats(f), { since: null, reviews: 0, messagesReviewed: 0, interventions: 0, wakeUps: 0 });
++    await f.session.flush(true);
++    assert.equal((await stats(f)).reviews, 0);
++    const row = wrongMove("m1");
++    row.content!.push({ type: "tool", name: "shell", id: "shell",
++      state: { status: "completed", input: {}, content: [{ type: "text", text: "Checks ran." }] } });
++    f.messages.get("ses_one")!.push(row);
++    await f.session.flush(false);
++    const first = await stats(f);
++    assert.equal(first.reviews, 1); assert.equal(first.messagesReviewed, 1, "Text/tool parts share one public message");
++    assert.equal(typeof first.since, "number");
++    await f.session.flush(false);
++    assert.deepEqual(await stats(f), first);
++    row.content![0].text = "Corrected the move to root.";
++    await f.session.flush(false);
++    const updated = await stats(f);
++    assert.equal(updated.reviews, 2); assert.equal(updated.messagesReviewed, 2, "New content is another message review");
++    assert.equal(updated.since, first.since);
++  } finally { f.cleanup(); }
++});
++
++test("statistics do not count failed or partial-context reviews as completed work", async () => {
++  for (const failure of ["model", "context"] as const) {
++    const f = await fixture();
++    try {
++      f.messages.get("ses_one")!.push(wrongMove("m1"));
++      if (failure === "model") f.setComplete(async () => ({ message: null, error: "Provider unavailable" }));
++      else await f.store.update((state) => {
++        state.plan = { readme: "/missing/plan.md", implementationRoot: process.cwd(),
++          allowedRoots: [process.cwd()], references: [], snapshots: {} };
++      });
++      await f.session.flush(false);
++      assert.deepEqual(await stats(f), { since: null, reviews: 0, messagesReviewed: 0, interventions: 0, wakeUps: 0 });
++      assert.equal((await f.store.load()).work.anchor, "m0");
++    } finally { f.cleanup(); }
++  }
++});
++
++test("statistics distinguish delivered interventions and actual wakes, dedupe notes, and survive stop/revert/relocation", async () => {
++  const f = await fixture();
++  try {
++    f.forms.push({ id: "pending-answer" });
++    f.messages.get("ses_one")!.push(wrongMove("m1")); f.replies.push(finding("m1"));
++    await f.session.flush(false);
++    assert.equal((await stats(f)).interventions, 1); assert.equal((await stats(f)).wakeUps, 0);
++    f.messages.get("ses_one")!.push(wrongMove("m2")); f.replies.push(finding("m2"));
++    await f.session.flush(false);
++    assert.equal((await stats(f)).interventions, 1, "Deduped advice is not a new intervention");
++    f.forms.length = 0;
++    f.messages.get("ses_one")!.push(wrongMove("m3"));
++    f.replies.push(finding("m3", "The latest move still ignores the requested root."));
++    await f.session.flush(false);
++    const delivered = await stats(f);
++    assert.equal(delivered.messagesReviewed, 3); assert.equal(delivered.reviews, 3);
++    assert.equal(delivered.interventions, 2); assert.equal(delivered.wakeUps, 1);
++    assert.equal(f.deliveries.filter((item) => item.resume === true).length, 1);
++    await f.session.stop();
++    await f.session.handle({ type: "session.revert.applied" });
++    assert.deepEqual(await stats(f), delivered);
++    const moved = await f.store.load(); moved.directory = "/previous/worktree";
++    f.storage.set(f.store.key, moved); await f.store.relocate();
++    const reloaded = new ContextStore(f.host, "ses_one", "project", process.cwd());
++    assert.deepEqual(JSON.parse(JSON.stringify(await reloaded.load())).stats, delivered);
++  } finally { f.cleanup(); }
++});
++
++test("statistics count an attached advisory batch once even when optional audit logging fails", async () => {
++  const f = await fixture();
++  try {
++    f.context.session.synthetic = async () => { throw new Error("Audit unavailable"); };
++    const batch: ChatMessage = { role: "assistant", tool_calls: [] };
++    for (const id of ["m1", "m2"]) {
++      f.messages.get("ses_one")!.push(wrongMove(id));
++      const args = JSON.parse(finding(id, `The ${id} move ignores the requested root.`).tool_calls![0].function.arguments);
++      args.severity = "concern"; delete args.intervention;
++      batch.tool_calls!.push(...call("advise", args).tool_calls!);
++    }
++    f.replies.push(batch);
++    await f.session.flush(false);
++    const result = await stats(f);
++    assert.equal(result.interventions, 2); assert.equal(result.wakeUps, 0);
++    assert.equal(result.messagesReviewed, 2);
++    assert.match(f.instructions.get("ses_one")!, /m1/); assert.match(f.instructions.get("ses_one")!, /m2/);
++  } finally { f.cleanup(); }
++});
++
++test("statistics exclude failed instruction or waking deliveries", async () => {
++  for (const channel of ["instruction", "wake"] as const) {
++    const f = await fixture();
++    try {
++      if (channel === "instruction") {
++        f.forms.push({ id: "prevent-waking" });
++        f.context.session.instructions.entry.put = async () => { throw new Error("Instruction unavailable"); };
++      } else f.context.session.prompt = async () => { throw new Error("Prompt unavailable"); };
++      f.messages.get("ses_one")!.push(wrongMove("m1")); f.replies.push(finding("m1"));
++      await f.session.flush(false);
++      assert.equal((await stats(f)).interventions, 0); assert.equal((await stats(f)).wakeUps, 0);
++      assert.equal((await stats(f)).messagesReviewed, 0);
++    } finally { f.cleanup(); }
++  }
++});
++
++test("statistics migrate read-only without backfilling invented history and reject corrupt counters", async () => {
++  const f = await fixture();
++  try {
++    const prior = JSON.parse(JSON.stringify(await f.store.load()));
++    delete prior.stats; prior.wakes = 1;
++    f.storage.set(f.store.key, prior);
++    const before = structuredClone([...f.storage]);
++    assert.deepEqual(await stats(f), { since: null, reviews: 0, messagesReviewed: 0, interventions: 0, wakeUps: 0 });
++    assert.deepEqual([...f.storage], before);
++    const older = { ...structuredClone(prior), schema: 1, activation: undefined };
++    f.storage.set(f.store.key, older);
++    assert.deepEqual(await stats(f), { since: null, reviews: 0, messagesReviewed: 0, interventions: 0, wakeUps: 0 });
++    assert.deepEqual(f.storage.get(f.store.key), older);
++    f.storage.set(f.store.key, prior);
++    prior.stats = { since: null, reviews: -1, messagesReviewed: 0, interventions: 0, wakeUps: 0 };
++    await assert.rejects(f.store.load(), /corrupt/);
++  } finally { f.cleanup(); }
++});
++
+ test("Stop cancels the old review; continue updates the latch without a duplicate wake", async () => {
+   const f = await fixture();
+   try {
+@@ -73,6 +229,8 @@ test("Stop cancels the old review; continue updates the latch without a duplicat
+     assert.equal((await f.store.load()).paused, true);
+     assert.equal((await f.store.load()).work.anchor, "m0");
+     assert.equal(f.deliveries.length, 0);
++    assert.equal((await stats(f)).reviews, 0);
++    assert.equal((await stats(f)).interventions, 0);
+     const resume = user("m2", "Continue implementing."); resume.time = { created: 300 };
+     f.messages.get("ses_one")!.push(resume);
+     f.active.ses_one = { type: "running" }; // OpenCode, not the advisor, starts the user prompt.
 diff --git a/src/test/session-model.test.ts b/src/test/session-model.test.ts
 index a31a024..4927e09 100644
 --- a/src/test/session-model.test.ts
@@ -1347,6 +1909,283 @@ index a31a024..4927e09 100644
      state.initialized = true; state.reconciled = true; state.goal.objective = "Review current source.";
    });
    host.context.event.subscribe = async function* () {
+diff --git a/src/test/supervise-controls.test.ts b/src/test/supervise-controls.test.ts
+new file mode 100644
+index 0000000..77f9afb
+--- /dev/null
++++ b/src/test/supervise-controls.test.ts
+@@ -0,0 +1,271 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { AdvisorPlugin } from "../index.js";
++import { initialContext, type SessionContext } from "../context/types.js";
++import type { NativeToolDefinition } from "../types.js";
++import type { SuperviseCommand } from "../activation-command.js";
++import { fakeHost, user } from "./support/host.js";
++
++async function fixture(generate: () => Promise<string> = async () => { throw new Error("No model call expected"); }) {
++  const f = fakeHost(); const tools = new Map<string, NativeToolDefinition>(); let calls = 0;
++  const id = "ses_controls"; const key = `supervision/v1/project/${id}`;
++  f.storage.set(key, initialContext(id, "project", process.cwd()));
++  const context = { ...f.context, options: { enabled: true,
++    activation: { auto: { enabled: true, model: "openai/cheap" } } },
++    generate: { text: async () => { calls++; return { text: await generate() }; } },
++    tool: { transform: async (callback: (editor: { add: (tool: NativeToolDefinition) => void }) => void) => {
++      callback({ add: (tool) => { tools.set(tool.name, tool); } });
++      return { dispose: async () => { tools.clear(); } };
++    } },
++  };
++  let dispose = await AdvisorPlugin.setup(context as unknown as Parameters<typeof AdvisorPlugin.setup>[0]);
++  const signal = new AbortController().signal;
++  const state = () => structuredClone(f.storage.get(key)) as SessionContext;
++  const status = async () => JSON.parse((await tools.get("advisor_status")!.execute({}, { sessionID: id, signal })).content!);
++  const invoke = async (text: string) => f.commands.get("supervise")!.execute({
++    sessionID: id, prompt: { text }, delivery: "steer",
++  } as unknown as Parameters<SuperviseCommand["execute"]>[0]);
++  const deliver = async (messageID: string, text: string, metadata?: Record<string, unknown>) => {
++    const row = user(messageID, text); row.metadata = metadata;
++    const rows = f.messages.get(id) ?? []; rows.push(row); f.messages.set(id, rows);
++    const system: Array<{ type: "text"; text: string }> = [];
++    for (const hook of f.hooks) await hook({ sessionID: id, model: { providerID: "openai", id: "chosen" }, system });
++    return system;
++  };
++  return { ...f, id, key, tools, signal, state, status, invoke, deliver, calls: () => calls,
++    dispose: async () => { if (dispose) await dispose(); },
++    reload: async () => {
++      if (dispose) await dispose();
++      dispose = await AdvisorPlugin.setup(context as unknown as Parameters<typeof AdvisorPlugin.setup>[0]);
++    } };
++}
++
++test("/supervise status shares the read-only report without routing, prompting, or changing state", async () => {
++  const f = await fixture();
++  try {
++    const before = structuredClone([...f.storage]);
++    await f.invoke(" status ");
++    assert.deepEqual([...f.storage], before);
++    assert.equal(f.calls(), 0);
++    assert.equal(f.deliveries.length, 1);
++    const output = f.deliveries[0];
++    assert.equal(output.resume, false);
++    assert.equal((output.metadata as Record<string, unknown>).advisor, true);
++    assert.equal((output.metadata as Record<string, unknown>).role, "status");
++    const text = String(output.text);
++    const report = await f.status();
++    // OpenCode's terminal Notice renders description, not model-facing text.
++    assert.equal(typeof output.description, "string");
++    assert.equal(output.description, text);
++    assert.match(text, /^Supervision: inactive\n/);
++    assert.match(text, /Goal: Not established/);
++    assert.match(text, /Plan: None/);
++    assert.match(text, /Paused: No/);
++    assert.match(text, /Last review: Not reviewed/);
++    assert.match(text, /Coverage: No completed review yet/);
++    assert.match(text, /Gaps: None/);
++    assert.match(text, /Messages reviewed: 0/);
++    assert.match(text, /Interventions: 0 \(0 waking\)/);
++    assert.match(text, /Stats: .*since this update/i);
++    assert.doesNotMatch(text, /"activation"|"manualStop"|"coverage"/);
++    assert.equal(report.activation.active, false);
++    assert.equal(f.instructions.size, 0);
++  } finally { await f.dispose(); }
++});
++
++test("readable command includes task/pause/review/gaps while the tool retains its complete JSON report", async () => {
++  const f = await fixture();
++  try {
++    const state = f.state();
++    state.activation.active = true; state.activation.setup = "requested";
++    state.goal.objective = "Keep all user data intact";
++    state.paused = true; state.pauseSource = "private-control-id";
++    state.plan = { readme: "/missing/plan.md", task: "/missing/task.md", taskID: "T02",
++      implementationRoot: process.cwd(), references: [], allowedRoots: [process.cwd()], snapshots: {} };
++    state.lastResult = "Reviewed: no supported findings";
++    state.work.anchor = "reviewed";
++    state.openAdvice = [{ note: "Check the remaining work", severity: "concern" }];
++    Object.assign(state, { stats: { since: 1600000000000, reviews: 4, messagesReviewed: 9, interventions: 2, wakeUps: 1 } });
++    f.storage.set(f.key, state);
++    const before = structuredClone([...f.storage]);
++    await f.invoke("status");
++    const text = String(f.deliveries.at(-1)!.description);
++    assert.match(text, /^Supervision: active/);
++    assert.match(text, /Goal: Keep all user data intact/);
++    assert.match(text, /Plan: \/missing\/plan.md/);
++    assert.match(text, /Task: T02 — \/missing\/task.md/);
++    assert.match(text, /Paused: Yes/);
++    assert.match(text, /Setup: Waiting for agent context/);
++    assert.match(text, /Last review: Reviewed: no supported findings/);
++    assert.match(text, /Findings: 1/);
++    assert.match(text, /Gaps:\n  - /);
++    assert.match(text, /Messages reviewed: 9 \(4 completed reviews\)/);
++    assert.match(text, /Interventions: 2 \(1 waking\)/);
++    assert.match(text, /Stats: Since 2020-09-13T12:26:40.000Z; earlier history unavailable/);
++    assert.doesNotMatch(text, /private-control-id|"manualStop"/);
++    const report = await f.status();
++    assert.equal(report.pauseSource, "private-control-id");
++    assert.deepEqual(report.goal, state.goal);
++    assert.equal(report.coverage.reviewedWork, "reviewed");
++    assert.deepEqual(report.findings, state.openAdvice);
++    assert.ok(report.gaps.length > 0);
++    assert.equal(report.stats.interventions, 2); assert.equal(report.stats.messagesReviewed, 9);
++    assert.deepEqual([...f.storage], before);
++    assert.equal(f.calls(), 0);
++  } finally { await f.dispose(); }
++});
++
++for (const mode of ["stopped", "finishing"] as const) {
++  test(`readable status distinguishes ${mode} without exposing internal state tokens`, async () => {
++    const f = await fixture();
++    try {
++      const state = f.state();
++      state.activation.active = mode === "finishing";
++      state.activation.closing = mode === "finishing";
++      state.activation.manualStop = mode === "stopped" ? "opaque-stop-token" : null;
++      f.storage.set(f.key, state);
++      await f.invoke("status");
++      const text = String(f.deliveries.at(-1)!.description);
++      assert.match(text, new RegExp(`^Supervision: ${mode}\\n`));
++      assert.doesNotMatch(text, /opaque-stop-token/);
++      if (mode === "stopped") assert.match(text, /Resume: \/supervise <task>/);
++      assert.equal((await f.status()).activation.manualStop, state.activation.manualStop);
++      assert.equal(f.calls(), 0);
++    } finally { await f.dispose(); }
++  });
++}
++
++test("/supervise stop clears only advisor work without changing the primary task, pause, or coverage", async () => {
++  const f = await fixture();
++  try {
++    const before = f.state();
++    before.activation.active = true; before.activation.setup = "ready"; before.activation.closing = true;
++    before.paused = true; before.pauseAt = 100; before.pauseSource = "human-stop";
++    before.goal.objective = "Preserve this task"; before.work.anchor = "reviewed";
++    before.openAdvice = [{ note: "Old advisor note", severity: "concern" }];
++    f.storage.set(f.key, before);
++    f.active[f.id] = { running: true };
++    f.instructions.set(f.id, "Old advisor note");
++    f.pending.set(f.id, [{ id: "human", metadata: {} }, { id: "advice", metadata: { advisor: true } }]);
++    await f.invoke("stop");
++    const after = f.state();
++    assert.equal(after.activation.active, false);
++    assert.equal(after.activation.closing, false);
++    assert.equal(after.activation.setup, "none");
++    assert.deepEqual(after.openAdvice, []);
++    assert.deepEqual(after.goal, before.goal); assert.deepEqual(after.plan, before.plan);
++    assert.deepEqual(after.work, before.work); assert.deepEqual(after.input, before.input);
++    assert.equal(after.paused, true); assert.equal(after.pauseAt, 100); assert.equal(after.pauseSource, "human-stop");
++    assert.deepEqual(f.active[f.id], { running: true });
++    assert.equal(f.instructions.size, 0);
++    assert.deepEqual(f.pending.get(f.id), [{ id: "human", metadata: {} }]);
++    assert.equal(f.calls(), 0);
++    assert.equal(f.deliveries.length, 1);
++    assert.equal(f.deliveries[0].resume, false);
++    assert.match(String(f.deliveries[0].text), /stopped/i);
++    assert.equal(f.deliveries[0].description, f.deliveries[0].text);
++  } finally { await f.dispose(); }
++});
++
++test("/supervise status renders unavailable-state errors instead of emitting another blank notice", async () => {
++  const f = await fixture();
++  try {
++    f.storage.set(f.key, { schema: -1 });
++    const before = structuredClone([...f.storage]);
++    await f.invoke("status");
++    assert.deepEqual([...f.storage], before);
++    assert.equal(f.calls(), 0);
++    assert.equal(f.deliveries.length, 1);
++    assert.equal(f.deliveries[0].resume, false);
++    assert.match(String(f.deliveries[0].description), /^Advisor status unavailable:/);
++    assert.equal(f.deliveries[0].description, f.deliveries[0].text);
++  } finally { await f.dispose(); }
++});
++
++test("manual opt-out survives ordinary input/reload and old queued commands; only a new delivered task re-enables", async () => {
++  const f = await fixture();
++  try {
++    await f.invoke("Implement the old queued task.");
++    const old = f.deliveries.at(-1)!;
++    await f.invoke("stop");
++    await f.deliver("ordinary", "Implement another substantial task.");
++    assert.equal((await f.status()).activation.active, false);
++    assert.equal(f.calls(), 0, "Manual stop bypasses the router, not just the watchdog");
++    await f.reload();
++    await f.deliver("queued", String(old.text), old.metadata as Record<string, unknown>);
++    assert.equal((await f.status()).activation.active, false, "A command issued before stop is not a new opt-in");
++    assert.equal(f.calls(), 0);
++    await f.invoke("Implement the new task.");
++    const superseded = f.deliveries.at(-1)!;
++    await f.invoke("stop");
++    await f.deliver("superseded", String(superseded.text), superseded.metadata as Record<string, unknown>);
++    assert.equal((await f.status()).activation.active, false, "Another stop revokes an outstanding opt-in");
++    await f.invoke("Implement the newest task.");
++    const next = f.deliveries.at(-1)!;
++    assert.equal((await f.status()).activation.active, false, "Queued opt-in is not delivered activation");
++    await f.deliver("new", String(next.text), next.metadata as Record<string, unknown>);
++    const active = await f.status();
++    assert.equal(active.activation.active, true);
++    assert.deepEqual(active.activation.source, { kind: "command", messageID: "new" });
++    assert.equal(f.calls(), 0);
++  } finally { await f.dispose(); }
++});
++
++test("only whole status/stop arguments are reserved; longer prompts are forwarded unchanged", async () => {
++  const f = await fixture();
++  try {
++    for (const text of ["stop using deprecated APIs", "status page implementation", "please stop", "Status"]) {
++      const prior = f.deliveries.length;
++      await f.invoke(text);
++      assert.equal(f.deliveries.length, prior + 1);
++      assert.equal(f.deliveries.at(-1)!.text, text);
++      assert.equal((f.deliveries.at(-1)!.metadata as Record<string, unknown>).advisorSupervise, true);
++    }
++    assert.equal(f.calls(), 0);
++  } finally { await f.dispose(); }
++});
++
++test("/supervise stop does not wait for a pending router and rejects its late activation", async () => {
++  let entered!: () => void; let release!: () => void;
++  const started = new Promise<void>((resolve) => { entered = resolve; });
++  const response = new Promise<void>((resolve) => { release = resolve; });
++  const f = await fixture(async () => { entered(); await response; return '{"supervise":true}'; });
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  try {
++    await f.deliver("u1", "Implement a substantial task."); await started;
++    await Promise.race([f.invoke("stop"), new Promise<never>((_, reject) => {
++      timer = setTimeout(() => reject(new Error("Stop waited for the router")), 100);
++    })]);
++    assert.equal((await f.status()).activation.active, false);
++    release(); await new Promise<void>((resolve) => setImmediate(resolve));
++    assert.equal((await f.status()).activation.active, false);
++    assert.equal(f.calls(), 1);
++  } finally { clearTimeout(timer); release(); await f.dispose(); }
++});
++
++test("/supervise stop aborts an in-flight review without awaiting it or consuming coverage", async () => {
++  let entered!: () => void; let release!: () => void;
++  const started = new Promise<void>((resolve) => { entered = resolve; });
++  const response = new Promise<void>((resolve) => { release = resolve; });
++  const f = await fixture(async () => { entered(); await response; return '{"tool_calls":[]}'; });
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  try {
++    await f.invoke("Implement the task.");
++    const prompt = f.deliveries.at(-1)!;
++    await f.deliver("u1", String(prompt.text), prompt.metadata as Record<string, unknown>);
++    await f.tools.get("advisor_context")!.execute({ plan: null }, { sessionID: f.id, signal: f.signal });
++    // The handoff schedules the existing background reviewer.
++    await started;
++    const before = f.state();
++    await Promise.race([f.invoke("stop"), new Promise<never>((_, reject) => {
++      timer = setTimeout(() => reject(new Error("Stop waited for the reviewer")), 100);
++    })]);
++    release(); await new Promise<void>((resolve) => setImmediate(resolve));
++    const after = f.state();
++    assert.equal(after.activation.active, false);
++    assert.deepEqual(after.work, before.work);
++    assert.deepEqual(after.openAdvice, []);
++    assert.equal(f.instructions.size, 0);
++    assert.equal(f.calls(), 1);
++  } finally { clearTimeout(timer); release(); await f.dispose(); }
++});
 diff --git a/src/test/support/host.ts b/src/test/support/host.ts
 index cfa6e5b..11b80a6 100644
 --- a/src/test/support/host.ts
@@ -1460,6 +2299,19 @@ index 760d225..55a31f4 100644
      await f.reload();
      f.addWork("a03", "Still stopping with verification still pending.");
      await f.flush(false, note("a03"));
+diff --git a/src/tools/consult.ts b/src/tools/consult.ts
+index 79d2a60..beae19c 100644
+--- a/src/tools/consult.ts
++++ b/src/tools/consult.ts
+@@ -43,7 +43,7 @@ export function createConsultTool(deps: ConsultDeps): NativeToolDefinition {
+             shared.gaps.length ? `## Limitations\n${shared.gaps.join("\n")}\nAvoid conclusions depending on unavailable context.` : "",
+           ].filter(Boolean).join("\n\n") },
+         ];
+-        const signal = AbortSignal.any([context.signal, AbortSignal.timeout(consult.timeoutMs)]);
++        const signal = context.signal;
+         const { message, error } = await deps.complete({
+           model: consult.model, messages, maxTokens: consult.maxTokens, signal,
+         });
 diff --git a/src/tools/context.ts b/src/tools/context.ts
 index 8a2d068..18e4bba 100644
 --- a/src/tools/context.ts
@@ -1568,24 +2420,123 @@ index 8a2d068..18e4bba 100644
      },
    };
 diff --git a/src/tools/status.ts b/src/tools/status.ts
-index cfe072b..4ac0008 100644
+index cfe072b..e74095b 100644
 --- a/src/tools/status.ts
 +++ b/src/tools/status.ts
-@@ -17,6 +17,9 @@ export function createStatusTool(supervisor: AdvisorSupervisor): NativeToolDefin
-           readme: plan.readme, task: plan.task, taskID: plan.taskID, implementationRoot: plan.implementationRoot,
-         } : null;
-         return { content: JSON.stringify({
-+          activation: state.activation,
-+          routing: { enabled: supervisor.deps.config.activation?.auto?.enabled === true,
-+            model: supervisor.deps.config.activation?.auto?.model ?? null },
-           goal: state.goal, paused: state.paused, pauseSource: state.pauseSource,
-           plan: pointer(state.plan),
-           checklist: bundle.planSources.get("checklist:current")?.text
+@@ -1,43 +1,76 @@
+ import type { AdvisorSupervisor } from "../review-session.js";
+ import type { NativeToolDefinition } from "../types.js";
+ 
++/** Shared read-only report for the native command and coding-agent tool. */
++export async function readAdvisorStatus(
++  supervisor: AdvisorSupervisor, sessionID: string, signal?: AbortSignal, format: "json" | "text" = "json",
++) {
++  try {
++    signal?.throwIfAborted();
++    const session = await supervisor.session(sessionID);
++    const bundle = await session.snapshot(signal);
++    const state = bundle.state;
++    const pointer = (plan: typeof state.plan) => plan ? {
++      readme: plan.readme, task: plan.task, taskID: plan.taskID, implementationRoot: plan.implementationRoot,
++    } : null;
++    const report = {
++      activation: state.activation,
++      routing: { enabled: supervisor.deps.config.activation?.auto?.enabled === true,
++        model: supervisor.deps.config.activation?.auto?.model ?? null },
++      goal: state.goal, paused: state.paused, pauseSource: state.pauseSource,
++      plan: pointer(state.plan),
++      checklist: bundle.planSources.get("checklist:current")?.text
++        ? JSON.parse(bundle.planSources.get("checklist:current")!.text) : null,
++      suspended: state.suspended.map((item) => ({ id: item.goal.id, objective: item.goal.objective, plan: pointer(item.plan) })),
++      reconciled: state.reconciled && bundle.input.records.length === 0,
++      coverage: {
++        processedInput: state.input.anchor ?? null, reviewedWork: state.work.anchor ?? null,
++        monitoringSince: state.monitoringSince, initialized: state.initialized,
++        monitoringBoundary: state.monitoringBoundary?.anchor ?? null,
++        pendingInput: state.pendingInput, newUserInputs: bundle.input.records.map((row) => row.id),
++        workBacklog: bundle.work.hasMore,
++      },
++      lastReview: session.lastError ? `Unavailable: ${session.lastError}` : state.lastResult,
++      findings: state.openAdvice,
++      gaps: bundle.gaps,
++      stats: state.stats,
++    };
++    const activation = report.activation;
++    const mode = activation.manualStop !== null ? "stopped"
++      : activation.active ? activation.closing ? "finishing" : "active" : "inactive";
++    const setup = activation.setup === "ready" ? "Ready"
++      : activation.setup === "none" ? "Not requested" : "Waiting for agent context";
++    const coverage = report.coverage.reviewedWork ? "Last successful review recorded" : "No completed review yet";
++    const content = format === "json" ? JSON.stringify(report, null, 2) : [
++      `Supervision: ${mode}`,
++      `Goal: ${report.goal.objective || "Not established"}`,
++      `Plan: ${report.plan?.readme ?? "None"}`,
++      `Task: ${[report.plan?.taskID, report.plan?.task].filter(Boolean).join(" — ") || "None"}`,
++      `Paused: ${report.paused ? "Yes" : "No"}`,
++      `Setup: ${setup}`,
++      `Last review: ${report.lastReview}`,
++      `Coverage: ${coverage}${bundle.work.records.length || bundle.work.hasMore ? "; activity pending review" : ""}`,
++      `Findings: ${report.findings.length}`,
++      `Messages reviewed: ${report.stats.messagesReviewed} (${report.stats.reviews} completed reviews)`,
++      `Interventions: ${report.stats.interventions} (${report.stats.wakeUps} waking)`,
++      report.stats.since === null ? "Stats: No activity recorded since this update"
++        : `Stats: Since ${new Date(report.stats.since).toISOString()}; earlier history unavailable`,
++      report.gaps.length ? `Gaps:\n${report.gaps.map((gap) => `  - ${gap}`).join("\n")}` : "Gaps: None",
++      ...(mode === "stopped" ? ["Resume: /supervise <task>"] : []),
++    ].join("\n");
++    return { content, metadata: { advisor: true, role: "status" } };
++  } catch (error) {
++    return { content: `Advisor status unavailable: ${error instanceof Error ? error.message : String(error)}`,
++      metadata: { advisor: true, role: "status" } };
++  }
++}
++
+ export function createStatusTool(supervisor: AdvisorSupervisor): NativeToolDefinition {
+   return {
+     name: "advisor_status",
+     description: "Inspect the advisor's current interpreted goal, sources, active plan/task, pause reason, review coverage, " +
+       "and context gaps. Read-only: does not generate advice, resume work, or alter task status.",
+     input: { type: "object", properties: {}, additionalProperties: false },
+-    async execute(_input, context) {
+-      try {
+-        context.signal.throwIfAborted();
+-        const session = await supervisor.session(context.sessionID);
+-        const bundle = await session.snapshot(context.signal);
+-        const state = bundle.state;
+-        const pointer = (plan: typeof state.plan) => plan ? {
+-          readme: plan.readme, task: plan.task, taskID: plan.taskID, implementationRoot: plan.implementationRoot,
+-        } : null;
+-        return { content: JSON.stringify({
+-          goal: state.goal, paused: state.paused, pauseSource: state.pauseSource,
+-          plan: pointer(state.plan),
+-          checklist: bundle.planSources.get("checklist:current")?.text
+-            ? JSON.parse(bundle.planSources.get("checklist:current")!.text) : null,
+-          suspended: state.suspended.map((item) => ({ id: item.goal.id, objective: item.goal.objective, plan: pointer(item.plan) })),
+-          reconciled: state.reconciled && bundle.input.records.length === 0,
+-          coverage: {
+-            processedInput: state.input.anchor ?? null, reviewedWork: state.work.anchor ?? null,
+-            monitoringSince: state.monitoringSince, initialized: state.initialized,
+-            monitoringBoundary: state.monitoringBoundary?.anchor ?? null,
+-            pendingInput: state.pendingInput, newUserInputs: bundle.input.records.map((row) => row.id),
+-            workBacklog: bundle.work.hasMore,
+-          },
+-          lastReview: session.lastError ? `Unavailable: ${session.lastError}` : state.lastResult,
+-          findings: state.openAdvice,
+-          gaps: bundle.gaps,
+-        }, null, 2), metadata: { advisor: true, role: "status" } };
+-      } catch (error) {
+-        return { content: `Advisor status unavailable: ${error instanceof Error ? error.message : String(error)}`,
+-          metadata: { advisor: true, role: "status" } };
+-      }
+-    },
++    execute: (_input, context) => readAdvisorStatus(supervisor, context.sessionID, context.signal),
+   };
+ }
 diff --git a/src/types.ts b/src/types.ts
-index 28d4a17..9a50b32 100644
+index 28d4a17..331c614 100644
 --- a/src/types.ts
 +++ b/src/types.ts
-@@ -59,6 +59,16 @@ export interface AdvisorConsultConfig {
+@@ -59,6 +59,17 @@ export interface AdvisorConsultConfig {
  
  export interface AdvisorConfig {
    enabled?: boolean;
@@ -1595,6 +2546,7 @@ index 28d4a17..9a50b32 100644
 +      /** Explicit independent model; never inherits an expensive watchdog selection. */
 +      model?: string;
 +      systemPrompt?: string;
++      /** @deprecated Ignored. Routing has no plugin-imposed deadline. */
 +      timeoutMs?: number;
 +      maxInputChars?: number;
 +    };
@@ -1602,3 +2554,21 @@ index 28d4a17..9a50b32 100644
    /** Watchdog-only override. `model` remains its legacy alias. */
    model?: string;
    watchdogModel?: string;
+@@ -70,6 +81,7 @@ export interface AdvisorConfig {
+   maxToolSteps?: number;
+   maxNotesPerUpdate?: number;
+   immuneTurns?: number;
++  /** @deprecated Ignored. Advisor work is cancelled by controls, not elapsed time. */
+   timeoutMs?: number;
+   maxTokens?: number;
+   tools?: string[];
+@@ -102,7 +114,8 @@ export interface ResolvedModelConfig {
+   model: ModelReference;
+   systemPrompt: string;
+   maxToolSteps: number;
+-  timeoutMs: number;
++  /** @deprecated Ignored; retained only for source compatibility. */
++  timeoutMs?: number;
+   tools: string[];
+   maxTokens?: number;
+ }
